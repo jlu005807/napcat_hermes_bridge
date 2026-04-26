@@ -1,0 +1,243 @@
+"""
+Hermes Profile 管理器。
+
+核心设计：
+- bridge 只连接固定端口，例如 http://127.0.0.1:8643/v1
+- 同一时间只启动一个 Hermes profile
+- QQ 命令 /profile use <name> 会停止旧 profile，启动新 profile
+"""
+
+from __future__ import annotations
+
+import asyncio
+import os
+import shlex
+from dataclasses import dataclass
+
+import httpx
+
+from bridge.config import Config
+from bridge.state import StateStore
+
+
+@dataclass
+class ProfileStatus:
+    """当前 Hermes profile 状态。"""
+
+    current_profile: str
+    managed: bool
+    process_running: bool
+
+
+class HermesProfileManager:
+    """负责启动、停止、切换 Hermes gateway。"""
+
+    def __init__(self, config: Config, state: StateStore):
+        self.config = config
+        self.state = state
+
+        self.current_profile: str = config.default_profile
+        self.process: asyncio.subprocess.Process | None = None
+
+        # 切换 profile 必须串行执行，避免多个重启命令冲突
+        self.switch_lock = asyncio.Lock()
+
+    async def init(self) -> None:
+        """初始化 profile 状态，并启动默认 profile。"""
+        profile = self.state.get_current_profile(self.config.default_profile)
+
+        if profile not in self.config.allowed_profiles:
+            profile = self.config.default_profile
+
+        self.current_profile = profile
+        await self.state.set_current_profile(profile)
+
+        if self.config.manage_hermes_process:
+            await self.start(profile)
+        else:
+            print("[HermesProfile] MANAGE_HERMES_PROCESS=false，bridge 不管理 Hermes 进程")
+
+    def list_profiles(self) -> list[str]:
+        """返回允许切换的 profile 列表。"""
+        return sorted(self.config.allowed_profiles)
+
+    def get_current_profile(self) -> str:
+        """获取当前 profile。"""
+        return self.current_profile
+
+    def get_model_name(self) -> str:
+        """
+        Hermes API Server 的 model 字段通常传 profile 名即可。
+
+        真实底层模型由该 profile 的 config.yaml 决定。
+        """
+        return self.current_profile
+
+    def get_conversation_name(self) -> str:
+        """获取当前 profile 对应的 Hermes conversation 名称。"""
+        return self.state.get_conversation_name(
+            self.config.conversation_prefix,
+            self.current_profile,
+        )
+
+    def get_status(self) -> ProfileStatus:
+        """获取当前状态。"""
+        running = self.process is not None and self.process.returncode is None
+        return ProfileStatus(
+            current_profile=self.current_profile,
+            managed=self.config.manage_hermes_process,
+            process_running=running,
+        )
+
+    async def start(self, profile: str) -> None:
+        """启动指定 Hermes profile 的 gateway。"""
+        if profile not in self.config.allowed_profiles:
+            raise ValueError(f"profile 不在允许列表中：{profile}")
+
+        if not self.config.manage_hermes_process:
+            self.current_profile = profile
+            await self.state.set_current_profile(profile)
+            return
+
+        # 如果已有进程，先停止
+        if self.process and self.process.returncode is None:
+            await self.stop()
+
+        env = os.environ.copy()
+
+        # 使用固定端口启动 Hermes API Server。
+        # 这样 bridge 永远请求同一个 HERMES_BASE_URL。
+        env["API_SERVER_ENABLED"] = "true"
+        env["API_SERVER_HOST"] = self.config.hermes_host
+        env["API_SERVER_PORT"] = str(self.config.hermes_port)
+        env["API_SERVER_KEY"] = self.config.hermes_api_key
+
+        cmd = shlex.split(self.config.hermes_cmd) + ["-p", profile, "gateway"]
+
+        print(f"[HermesProfile] starting profile: {profile}")
+        print(f"[HermesProfile] command: {' '.join(cmd)}")
+
+        self.process = await asyncio.create_subprocess_exec(
+            *cmd,
+            env=env,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+        self.current_profile = profile
+        await self.state.set_current_profile(profile)
+
+        # 后台读取 Hermes 日志，避免 stdout/stderr 管道堵塞
+        asyncio.create_task(self._pipe_logs(profile))
+
+        await self.wait_ready()
+
+        print(f"[HermesProfile] profile ready: {profile}")
+
+    async def stop(self) -> None:
+        """停止当前 Hermes gateway。"""
+        if not self.process:
+            return
+
+        if self.process.returncode is not None:
+            self.process = None
+            return
+
+        print(f"[HermesProfile] stopping profile: {self.current_profile}")
+
+        self.process.terminate()
+
+        try:
+            await asyncio.wait_for(self.process.wait(), timeout=10)
+        except asyncio.TimeoutError:
+            print("[HermesProfile] terminate timeout, killing process")
+            self.process.kill()
+            await self.process.wait()
+
+        self.process = None
+
+    async def restart(self) -> str:
+        """重启当前 profile。"""
+        async with self.switch_lock:
+            profile = self.current_profile
+            await self.stop()
+            await self.start(profile)
+            return f"已重启 Hermes profile：{profile}"
+
+    async def switch(self, profile: str) -> str:
+        """切换到指定 Hermes profile。"""
+        async with self.switch_lock:
+            if profile == self.current_profile:
+                return f"当前已经是 Hermes profile：{profile}"
+
+            if profile not in self.config.allowed_profiles:
+                allowed = ", ".join(self.list_profiles())
+                return f"profile 不允许：{profile}\n允许的 profile：{allowed}"
+
+            if not self.config.manage_hermes_process:
+                return (
+                    "当前 MANAGE_HERMES_PROCESS=false，bridge 不管理 Hermes 进程，"
+                    "因此不能自动切换 profile。"
+                )
+
+            await self.stop()
+            await self.start(profile)
+
+            return f"已切换到 Hermes profile：{profile}"
+
+    async def new_conversation(self) -> str:
+        """为当前 profile 开启新 conversation。"""
+        version = await self.state.bump_conversation(self.current_profile)
+        conversation = self.get_conversation_name()
+        return f"已开启新会话：{conversation}（version={version}）"
+
+    async def wait_ready(self) -> None:
+        """等待 Hermes API Server 就绪。"""
+        url = f"{self.config.hermes_base_url}/models"
+
+        last_error: Exception | None = None
+        attempts = max(1, self.config.hermes_startup_timeout * 2)
+
+        for _ in range(attempts):
+            try:
+                async with httpx.AsyncClient(timeout=2) as client:
+                    resp = await client.get(
+                        url,
+                        headers={"Authorization": f"Bearer {self.config.hermes_api_key}"},
+                    )
+
+                # 200/401/403 说明服务已经有响应；
+                # 401/403 通常是 key 不匹配，也比连接失败更有价值。
+                if resp.status_code < 500:
+                    return
+
+            except Exception as exc:
+                last_error = exc
+
+            await asyncio.sleep(0.5)
+
+        raise RuntimeError(f"Hermes gateway 启动超时：{last_error}")
+
+    async def _pipe_logs(self, profile: str) -> None:
+        """读取 Hermes 子进程日志。"""
+
+        async def read_stream(stream, name: str) -> None:
+            if not stream:
+                return
+
+            while True:
+                line = await stream.readline()
+                if not line:
+                    break
+
+                text = line.decode("utf-8", errors="ignore").rstrip()
+                if text:
+                    print(f"[Hermes:{profile}:{name}] {text}")
+
+        if not self.process:
+            return
+
+        await asyncio.gather(
+            read_stream(self.process.stdout, "stdout"),
+            read_stream(self.process.stderr, "stderr"),
+        )

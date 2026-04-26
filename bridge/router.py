@@ -1,0 +1,331 @@
+"""
+消息路由模块。
+
+职责：
+1. 判断消息是否应该触发机器人。
+2. 处理 /ping、/help、/profile 等命令。
+3. 把普通消息转发给 Hermes。
+4. 把 Hermes 回复发回 QQ。
+"""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+from bridge.config import Config
+from bridge.formatter import clean_reply, split_long_text
+from bridge.hermes_client import HermesClient
+from bridge.message_parser import extract_text, is_at_bot, is_command, parse_command
+from bridge.onebot_client import OneBotClient
+from bridge.profile_manager import HermesProfileManager
+
+
+class MessageRouter:
+    """QQ 消息路由器。"""
+
+    def __init__(
+        self,
+        config: Config,
+        onebot: OneBotClient,
+        hermes: HermesClient,
+        profile_manager: HermesProfileManager,
+    ):
+        self.config = config
+        self.onebot = onebot
+        self.hermes = hermes
+        self.profile_manager = profile_manager
+
+        # 当前版本先使用全局处理锁，避免多个 QQ 消息同时打到同一个 Hermes conversation
+        self.ask_lock = asyncio.Lock()
+
+    async def handle(self, event: dict[str, Any]) -> None:
+        """处理单条 OneBot 消息事件。"""
+        message_type = event.get("message_type")
+
+        if message_type not in {"private", "group"}:
+            return
+
+        if message_type == "private" and not self.config.private_chat_enabled:
+            return
+
+        if message_type == "group" and not self.config.group_chat_enabled:
+            return
+
+        user_id = str(event.get("user_id", ""))
+        group_id = str(event.get("group_id", ""))
+
+        if not self._allowed(user_id, group_id, message_type):
+            return
+
+        # 如果配置里没写 BOT_QQ，就使用 OneBot get_login_info 获取到的 self_id
+        bot_qq = self.config.bot_qq or self.onebot.self_id
+
+        raw_message = event.get("message")
+        text = extract_text(raw_message, bot_qq)
+
+        if not text:
+            return
+
+        # 群聊必须满足触发规则：@机器人 / 关键词 / 关闭 require_mention
+        if message_type == "group" and not self._triggered(event, text, bot_qq):
+            return
+
+        # 命令优先处理，不进入 Hermes
+        if is_command(text):
+            handled = await self._handle_command(event, text, user_id)
+            if handled:
+                return
+
+        await self._ask_hermes(event, text)
+
+    def _allowed(self, user_id: str, group_id: str, message_type: str) -> bool:
+        """权限判断。"""
+        if user_id in self.config.blocked_users:
+            return False
+
+        # 管理员默认允许私聊触发
+        if self._is_admin(user_id):
+            return True
+
+        if self.config.allowed_users and user_id not in self.config.allowed_users:
+            return False
+
+        if message_type == "group":
+            if self.config.allowed_groups and group_id not in self.config.allowed_groups:
+                return False
+
+        return True
+
+    def _is_admin(self, user_id: str) -> bool:
+        """判断用户是否管理员。"""
+        return user_id in self.config.admins
+
+    def _triggered(self, event: dict[str, Any], text: str, bot_qq: str) -> bool:
+        """群聊触发判断。"""
+        raw_message = event.get("message")
+
+        if is_at_bot(raw_message, bot_qq):
+            return True
+
+        lowered = text.lower()
+        for keyword in self.config.keywords:
+            if keyword.lower() in lowered:
+                return True
+
+        # 如果关闭 require_mention，则群里所有消息都触发
+        if not self.config.require_mention:
+            return True
+
+        return False
+
+    async def _handle_command(self, event: dict[str, Any], text: str, user_id: str) -> bool:
+        """处理命令消息。"""
+        cmd, args = parse_command(text)
+
+        if cmd == "ping":
+            await self.onebot.send_reply(event, "pong")
+            return True
+
+        if cmd == "help":
+            await self._send_help(event)
+            return True
+
+        if cmd == "status":
+            await self._send_status(event)
+            return True
+
+        if cmd == "new":
+            await self._handle_new_conversation(event, user_id)
+            return True
+
+        if cmd == "profile":
+            await self._handle_profile_command(event, args, user_id)
+            return True
+
+        return False
+
+    async def _send_help(self, event: dict[str, Any]) -> None:
+        """发送帮助信息。"""
+        current = self.profile_manager.get_current_profile()
+
+        text = "\n".join(
+            [
+                f"{self.config.bot_name} 可用命令：",
+                "/ping - 连通性测试",
+                "/help - 查看帮助",
+                "/status - 查看 bridge 和 Hermes 状态",
+                "/new - 为当前 profile 开启新会话，仅管理员可用",
+                "/profile - 查看当前 Hermes profile",
+                "/profile list - 查看可切换 profile",
+                "/profile use <name> - 切换 Hermes profile，仅管理员可用",
+                "/profile restart - 重启当前 Hermes profile，仅管理员可用",
+                "",
+                f"当前 profile：{current}",
+                "群聊中默认需要 @机器人 或包含关键词才会触发。",
+            ]
+        )
+
+        await self.onebot.send_reply(event, text)
+
+    async def _send_status(self, event: dict[str, Any]) -> None:
+        """发送状态信息。"""
+        status = self.profile_manager.get_status()
+        conversation = self.profile_manager.get_conversation_name()
+
+        text = "\n".join(
+            [
+                "当前状态：",
+                f"- profile：{status.current_profile}",
+                f"- conversation：{conversation}",
+                f"- managed：{status.managed}",
+                f"- hermes_process_running：{status.process_running}",
+                f"- hermes_base_url：{self.config.hermes_base_url}",
+            ]
+        )
+
+        await self.onebot.send_reply(event, text)
+
+    async def _handle_new_conversation(self, event: dict[str, Any], user_id: str) -> None:
+        """处理 /new，新建当前 profile 的全局会话。"""
+        if not self._is_admin(user_id):
+            await self.onebot.send_reply(event, "只有管理员可以重置 Hermes 会话。")
+            return
+
+        if self.ask_lock.locked():
+            await self.onebot.send_reply(event, "当前正在处理消息，请稍后再重置会话。")
+            return
+
+        result = await self.profile_manager.new_conversation()
+        await self.onebot.send_reply(event, result)
+
+    async def _handle_profile_command(
+        self,
+        event: dict[str, Any],
+        args: list[str],
+        user_id: str,
+    ) -> None:
+        """处理 /profile 相关命令。"""
+        if not args:
+            current = self.profile_manager.get_current_profile()
+            await self.onebot.send_reply(event, f"当前 Hermes profile：{current}")
+            return
+
+        sub = args[0].lower()
+
+        if sub == "list":
+            profiles = self.profile_manager.list_profiles()
+            await self.onebot.send_reply(
+                event,
+                "可用 Hermes profile：\n" + "\n".join(f"- {p}" for p in profiles),
+            )
+            return
+
+        if sub in {"use", "switch", "set"}:
+            if not self._is_admin(user_id):
+                await self.onebot.send_reply(event, "只有管理员可以切换 Hermes profile。")
+                return
+
+            if len(args) < 2:
+                await self.onebot.send_reply(event, "用法：/profile use <profile_name>")
+                return
+
+            if self.ask_lock.locked():
+                await self.onebot.send_reply(event, "当前正在处理消息，请稍后再切换 profile。")
+                return
+
+            target_profile = args[1]
+            await self.onebot.send_reply(event, f"正在切换到 Hermes profile：{target_profile}")
+
+            try:
+                result = await self.profile_manager.switch(target_profile)
+                await self.onebot.send_reply(event, result)
+            except Exception as exc:
+                await self.onebot.send_reply(event, f"切换失败：{exc}")
+
+            return
+
+        if sub == "restart":
+            if not self._is_admin(user_id):
+                await self.onebot.send_reply(event, "只有管理员可以重启 Hermes profile。")
+                return
+
+            if self.ask_lock.locked():
+                await self.onebot.send_reply(event, "当前正在处理消息，请稍后再重启。")
+                return
+
+            await self.onebot.send_reply(event, "正在重启当前 Hermes profile...")
+
+            try:
+                result = await self.profile_manager.restart()
+                await self.onebot.send_reply(event, result)
+            except Exception as exc:
+                await self.onebot.send_reply(event, f"重启失败：{exc}")
+
+            return
+
+        await self.onebot.send_reply(
+            event,
+            "未知 profile 命令。\n用法：/profile list 或 /profile use <name>",
+        )
+
+    async def _ask_hermes(self, event: dict[str, Any], text: str) -> None:
+        """把普通消息转发给 Hermes，并回复 QQ。"""
+        if self.ask_lock.locked() and self.config.reject_when_busy:
+            await self.onebot.send_reply(event, "我正在处理上一条消息，稍等一下。")
+            return
+
+        async with self.ask_lock:
+            try:
+                prompt = self._build_prompt(event, text)
+                reply = await self.hermes.ask(prompt)
+                reply = clean_reply(reply)
+
+                if not reply:
+                    reply = "Hermes 没有返回有效文本。"
+
+                chunks = split_long_text(reply, self.config.max_reply_length)
+
+                for index, chunk in enumerate(chunks):
+                    await self.onebot.send_reply(event, chunk)
+
+                    # 多段消息之间稍微等一下，减少 QQ 风控和刷屏
+                    if index < len(chunks) - 1 and self.config.send_interval_ms > 0:
+                        await asyncio.sleep(self.config.send_interval_ms / 1000)
+
+            except Exception as exc:
+                await self.onebot.send_reply(event, f"调用 Hermes 失败：{exc}")
+
+    def _build_prompt(self, event: dict[str, Any], text: str) -> str:
+        """
+        构造传给 Hermes 的提示词。
+
+        注意：人格、长期行为规则仍然应该写在当前 Hermes profile 的 SOUL.md。
+        这里仅补充 QQ 场景上下文。
+        """
+        message_type = event.get("message_type")
+        user_id = str(event.get("user_id", ""))
+        group_id = str(event.get("group_id", ""))
+
+        sender = event.get("sender", {}) or {}
+        nickname = sender.get("card") or sender.get("nickname") or user_id
+
+        current_profile = self.profile_manager.get_current_profile()
+
+        if message_type == "group":
+            return (
+                f"当前 Hermes profile：{current_profile}\n"
+                f"你现在通过 QQ 群聊与用户交流。\n"
+                f"群号：{group_id}\n"
+                f"发送者：{nickname}({user_id})\n"
+                f"请优先使用中文，回答简洁自然，适合 QQ 聊天场景。\n\n"
+                f"用户消息：{text}"
+            )
+
+        return (
+            f"当前 Hermes profile：{current_profile}\n"
+            f"你现在通过 QQ 私聊与用户交流。\n"
+            f"发送者：{nickname}({user_id})\n"
+            f"请优先使用中文，回答简洁自然，适合 QQ 聊天场景。\n\n"
+            f"用户消息：{text}"
+        )

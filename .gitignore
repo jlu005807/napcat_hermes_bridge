@@ -1,0 +1,81 @@
+# ============================================================
+# napcat_hermes_bridge 安全 .gitignore
+# 目标：允许提交代码和示例配置，禁止提交密钥、运行状态、日志
+# ============================================================
+
+# Python
+__pycache__/
+*.py[cod]
+*.pyo
+*.pyd
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Virtualenv
+.venv/
+venv/
+env/
+ENV/
+
+# 本地真实配置与密钥
+.env
+.env.*
+!.env.example
+*.env
+*.env.*
+!*.env.example
+
+# 常见密钥/凭据
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.csr
+id_rsa*
+id_ed25519*
+known_hosts
+authorized_keys
+credentials.json
+token.json
+tokens.json
+auth.json
+secrets.*
+secret.*
+*secret*
+*token*
+*password*
+*passwd*
+*credential*
+*credentials*
+*api_key*
+*apikey*
+
+# 运行状态、日志、缓存
+data/*
+!data/.gitkeep
+logs/
+*.log
+*.db
+*.sqlite
+*.sqlite3
+.cache/
+tmp/
+temp/
+
+# 编辑器与系统文件
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+
+# 打包产物
+dist/
+build/
+*.egg-info/
+*.zip

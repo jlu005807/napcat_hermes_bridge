@@ -1,0 +1,33 @@
+# 开发说明
+
+## 1. 为什么不直接读取 Hermes config.yaml？
+
+因为 Hermes 的 profile 已经天然隔离了配置：
+
+```text
+~/.hermes/profiles/<profile>/config.yaml
+~/.hermes/profiles/<profile>/SOUL.md
+~/.hermes/profiles/<profile>/skills/
+```
+
+bridge 不应该重复实现 Hermes 的配置系统，只需要切换 profile 并调用 API。
+
+## 2. 为什么默认只有一个 conversation？
+
+这是第一版的简化设计，便于跑通闭环：
+
+```text
+QQ -> NapCat -> bridge -> Hermes -> QQ
+```
+
+后续可以在 `HermesProfileManager.get_conversation_name()` 或 `Router._build_prompt()` 里加入 group_id/user_id，实现：
+
+```text
+qq-main-<profile>-group-<group_id>
+qq-main-<profile>-user-<user_id>
+```
+
+## 3. 为什么切换 profile 要重启 Hermes？
+
+因为每个 profile 对应不同 Hermes Home、配置、SOUL.md、skills、memories。
+如果不同时启动多个 gateway，那么最简单可靠的做法就是固定端口、重启进程。
