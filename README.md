@@ -1,5 +1,33 @@
 # napcat_hermes_bridge
 
+## 文档导航
+
+建议按下面顺序阅读：
+
+```text
+README.md                         # 项目总览与基础使用
+docs/QUICKSTART.md                # 最短路径跑通项目
+docs/ARCHITECTURE.md              # 项目架构与消息链路
+docs/CONFIGURATION.md             # .env 配置项完整说明
+docs/NAPCAT_SETUP.md              # NapCat / OneBot 配置说明
+docs/PROFILE_SWITCHING.md         # Hermes default agent 与 profile 切换
+docs/MEDIA_AND_ARTIFACTS.md       # 图片/文件输入输出说明
+docs/SECURITY.md                  # 安全边界与敏感文件防护
+docs/TROUBLESHOOTING.md           # 常见问题排查
+docs/PING.md                      # /ping 分层连通性检查
+docs/DEV_NOTES.md                 # 开发与扩展说明
+```
+
+如果你只是想先跑通，优先看：
+
+```text
+1. docs/QUICKSTART.md
+2. docs/NAPCAT_SETUP.md
+3. docs/PROFILE_SWITCHING.md
+4. docs/TROUBLESHOOTING.md
+```
+
+
 一个使用 **Python** 实现的 NapCat / OneBot v11 到 Hermes Agent 的桥接项目。
 
 它可以把 QQ 个人号收到的私聊或群聊消息转发给 Hermes，并把 Hermes 的回复发送回 QQ。
@@ -17,6 +45,38 @@
 - 安全 `.gitignore`，避免提交密钥和运行状态
 
 ---
+
+
+## 当前版本边界
+
+当前版本重点是一个稳定、安全、易理解的 QQ 到 Hermes 桥接层。
+
+已经支持：
+
+```text
+1. QQ 文本消息转发给 Hermes
+2. Hermes 文本回复转发回 QQ
+3. Hermes default agent 与具名 profile 切换
+4. /ping 分层检查 Bridge / NapCat / Hermes
+5. 用户上传图片/文件保存到 data/media/incoming
+6. Hermes 通过 [[send_image:path]] / [[send_file:path]] 返回 artifact
+7. 路径、扩展名、文件大小、敏感文件名安全校验
+```
+
+暂不包含：
+
+```text
+1. 每个 QQ 用户独立 conversation
+2. 每个群独立 conversation
+3. Web 管理后台
+4. 图片内容自动视觉理解
+5. 语音转文字
+6. 数据库持久化
+```
+
+其中第 4 点要特别说明：  
+bridge 会保存图片并把本地路径交给 Hermes，但能否真正“看懂图片”，取决于当前 Hermes profile 的模型和工具能力。
+
 
 ## 1. 工作原理
 

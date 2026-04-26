@@ -55,3 +55,31 @@ Bridge: ✅ OK - 已收到 QQ 消息
 NapCat: ❌ FAIL - OneBot action 调用失败：...
 Hermes: ✅ OK - profile=default，conversation=qq-main-default-v0
 ```
+
+
+## 与 `/status` 的区别
+
+`/ping` 用于检查连通性：
+
+```text
+Bridge -> NapCat
+Bridge -> Hermes
+```
+
+`/status` 用于查看当前运行状态：
+
+```text
+当前 profile
+当前 conversation
+Hermes base url
+media_dir
+artifact_dir
+是否托管 Hermes 进程
+```
+
+简单理解：
+
+```text
+/ping   = 能不能通
+/status = 当前配置和状态是什么
+```
