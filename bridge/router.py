@@ -16,6 +16,7 @@ from typing import Any
 from bridge.artifact_parser import parse_artifact_directives
 from bridge.artifact_sender import ArtifactSender
 from bridge.config import Config
+from bridge.config_reloader import ConfigReloader
 from bridge.formatter import clean_reply, split_long_text
 from bridge.hermes_client import HermesClient
 from bridge.media_manager import MediaManager
@@ -33,11 +34,13 @@ class MessageRouter:
         onebot: OneBotClient,
         hermes: HermesClient,
         profile_manager: HermesProfileManager,
+        config_reloader: ConfigReloader,
     ):
         self.config = config
         self.onebot = onebot
         self.hermes = hermes
         self.profile_manager = profile_manager
+        self.config_reloader = config_reloader
 
         # 用户上传图片/文件处理器
         self.media_manager = MediaManager(config, onebot)
@@ -156,6 +159,10 @@ class MessageRouter:
             await self._handle_profile_command(event, args, user_id)
             return True
 
+        if cmd == "reloadenv":
+            await self._handle_reloadenv(event, user_id)
+            return True
+
         return False
 
     async def _handle_ping(self, event: dict[str, Any]) -> None:
@@ -215,6 +222,38 @@ class MessageRouter:
         await self.onebot.send_reply(event, "\n".join(lines))
 
 
+    async def _handle_reloadenv(self, event: dict[str, Any], user_id: str) -> None:
+        """手动重载 .env，仅管理员可用。"""
+        if not self._is_admin(user_id):
+            await self.onebot.send_reply(event, "只有管理员可以重载 .env。")
+            return
+
+        result = await self.config_reloader.reload_now()
+
+        if not result.ok:
+            await self.onebot.send_reply(event, f"❌ .env 重载失败：{result.error}")
+            return
+
+        if result.changed_fields:
+            changed_text = "\n".join(f"- {name}" for name in result.changed_fields)
+        else:
+            changed_text = "无变化"
+
+        lines = [
+            "✅ .env 已重载",
+            "",
+            f"配置文件：{self.config.env_file}",
+            "变化字段：",
+            changed_text,
+        ]
+
+        if result.warnings:
+            lines.extend(["", "提示："])
+            lines.extend(f"- {item}" for item in result.warnings)
+
+        await self.onebot.send_reply(event, "\n".join(lines))
+
+
     async def _send_help(self, event: dict[str, Any]) -> None:
         """发送帮助信息。"""
         current = self.profile_manager.get_current_profile()
@@ -230,6 +269,7 @@ class MessageRouter:
                 "/profile list - 查看可切换 profile",
                 "/profile use <name> - 切换 Hermes profile，仅管理员可用",
                 "/profile restart - 重启当前 Hermes profile，仅管理员可用",
+                "/reloadenv - 手动重载 .env，仅管理员可用",
                 "",
                 f"当前 profile：{current}",
                 "群聊中默认需要 @机器人 或包含关键词才会触发。",
@@ -252,6 +292,9 @@ class MessageRouter:
                 f"- managed：{status.managed}",
                 f"- hermes_process_running：{status.process_running}",
                 f"- hermes_base_url：{self.config.hermes_base_url}",
+                f"- env_file：{self.config.env_file}",
+                f"- env_reload_enabled：{self.config.env_reload_enabled}",
+                f"- env_reload_interval：{self.config.env_reload_interval}s",
             ]
         )
 

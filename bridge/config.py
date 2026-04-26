@@ -1,24 +1,27 @@
 """
 配置读取模块。
 
-本项目使用 .env 管理本地配置。
-注意：
-1. .env 里可能有 API Key，不能提交到 Git。
-2. .env.example 是示例文件，可以提交。
+设计目标：
+1. 所有配置集中在 Config dataclass 中。
+2. 支持从 .env 读取配置。
+3. 支持运行时热重载 .env，并把新配置应用到同一个 Config 对象。
+4. 尽量避免直接在业务代码里读取 os.environ。
 """
 
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
-from dotenv import load_dotenv
+from dataclasses import dataclass, fields
+from typing import Any
+
+from dotenv import dotenv_values
 
 
 def str_to_bool(value: str | None, default: bool = False) -> bool:
     """把环境变量字符串转换为 bool。"""
     if value is None or value == "":
         return default
-    return value.strip().lower() in {"1", "true", "yes", "y", "on"}
+    return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
 def split_set(value: str | None) -> set[str]:
@@ -27,14 +30,24 @@ def split_set(value: str | None) -> set[str]:
         return set()
     return {
         item.strip()
-        for item in value.replace("，", ",").split(",")
+        for item in str(value).replace("，", ",").split(",")
         if item.strip()
     }
 
 
-@dataclass(frozen=True)
+@dataclass
 class Config:
-    """全局配置对象。"""
+    """全局配置对象。
+
+    注意：
+    Config 不使用 frozen=True，因为 .env 热重载时需要原地更新字段。
+    各模块都持有同一个 Config 实例，因此字段更新后能立即被后续请求读取。
+    """
+
+    # .env 热重载
+    env_file: str
+    env_reload_enabled: bool
+    env_reload_interval: int
 
     # NapCat / OneBot
     onebot_ws_url: str
@@ -93,78 +106,161 @@ class Config:
     allowed_file_extensions: set[str]
 
 
-def load_config() -> Config:
-    """从 .env 读取配置。"""
-    load_dotenv()
+def _read_env_file(env_path: str) -> dict[str, str]:
+    """读取 .env 文件。
 
-    hermes_host = os.getenv("HERMES_HOST", "127.0.0.1").strip()
-    hermes_port = int(os.getenv("HERMES_PORT", "8643"))
+    使用 dotenv_values 而不是只用 load_dotenv 的原因：
+    - load_dotenv 会写入 os.environ；
+    - 如果用户从 .env 删除某个变量，os.environ 里的旧值可能仍然存在；
+    - dotenv_values 每次都重新解析文件，更适合热重载。
+    """
+    values = dotenv_values(env_path)
+    return {
+        str(key): str(value)
+        for key, value in values.items()
+        if key and value is not None
+    }
+
+
+def load_config(env_path: str | None = None) -> Config:
+    """从 .env 和进程环境变量读取配置。
+
+    优先级：
+    1. .env 文件中的值；
+    2. 系统环境变量；
+    3. 默认值。
+
+    ENV_FILE 可以指定 .env 文件路径。
+    """
+    selected_env_file = env_path or os.getenv("ENV_FILE", ".env")
+    env_values = _read_env_file(selected_env_file)
+
+    def get(name: str, default: str = "") -> str:
+        """读取配置项，优先使用 .env 中的值。"""
+        if name in env_values:
+            return str(env_values[name]).strip()
+        return str(os.getenv(name, default)).strip()
+
+    hermes_host = get("HERMES_HOST", "127.0.0.1")
+    hermes_port = int(get("HERMES_PORT", "8643"))
 
     base_url_default = f"http://{hermes_host}:{hermes_port}/v1"
 
-    default_profile = os.getenv("DEFAULT_PROFILE", "default").strip()
-    allowed_profiles = split_set(os.getenv("ALLOWED_PROFILES", default_profile))
+    default_profile = get("DEFAULT_PROFILE", "default")
+    allowed_profiles = split_set(get("ALLOWED_PROFILES", default_profile))
 
     # 保证默认 profile 一定在允许列表中
     allowed_profiles.add(default_profile)
 
     return Config(
-        onebot_ws_url=os.getenv("ONEBOT_WS_URL", "ws://127.0.0.1:3001").strip(),
-        onebot_access_token=os.getenv("ONEBOT_ACCESS_TOKEN", "").strip(),
+        env_file=get("ENV_FILE", selected_env_file),
+        env_reload_enabled=str_to_bool(get("ENV_RELOAD_ENABLED", "true"), True),
+        env_reload_interval=max(1, int(get("ENV_RELOAD_INTERVAL", "3"))),
 
-        hermes_cmd=os.getenv("HERMES_CMD", "hermes").strip(),
+        onebot_ws_url=get("ONEBOT_WS_URL", "ws://127.0.0.1:3001"),
+        onebot_access_token=get("ONEBOT_ACCESS_TOKEN", ""),
+
+        hermes_cmd=get("HERMES_CMD", "hermes"),
         hermes_host=hermes_host,
         hermes_port=hermes_port,
-        hermes_base_url=os.getenv("HERMES_BASE_URL", base_url_default).rstrip("/"),
-        hermes_api_key=os.getenv("HERMES_API_KEY", "").strip(),
-        manage_hermes_process=str_to_bool(os.getenv("MANAGE_HERMES_PROCESS", "true"), True),
-        hermes_startup_timeout=int(os.getenv("HERMES_STARTUP_TIMEOUT", "30")),
+        hermes_base_url=get("HERMES_BASE_URL", base_url_default).rstrip("/"),
+        hermes_api_key=get("HERMES_API_KEY", ""),
+        manage_hermes_process=str_to_bool(get("MANAGE_HERMES_PROCESS", "true"), True),
+        hermes_startup_timeout=int(get("HERMES_STARTUP_TIMEOUT", "30")),
 
         default_profile=default_profile,
-        default_profile_model=os.getenv("DEFAULT_PROFILE_MODEL", "hermes-agent").strip(),
+        default_profile_model=get("DEFAULT_PROFILE_MODEL", "hermes-agent"),
         allowed_profiles=allowed_profiles,
-        conversation_prefix=os.getenv("HERMES_CONVERSATION_PREFIX", "qq-main").strip(),
+        conversation_prefix=get("HERMES_CONVERSATION_PREFIX", "qq-main"),
 
-        bot_qq=os.getenv("BOT_QQ", "").strip(),
-        bot_name=os.getenv("BOT_NAME", "HermesQQ").strip(),
+        bot_qq=get("BOT_QQ", ""),
+        bot_name=get("BOT_NAME", "HermesQQ"),
 
-        admins=split_set(os.getenv("ADMINS", "")),
-        allowed_users=split_set(os.getenv("ALLOWED_USERS", "")),
-        allowed_groups=split_set(os.getenv("ALLOWED_GROUPS", "")),
-        blocked_users=split_set(os.getenv("BLOCKED_USERS", "")),
+        admins=split_set(get("ADMINS", "")),
+        allowed_users=split_set(get("ALLOWED_USERS", "")),
+        allowed_groups=split_set(get("ALLOWED_GROUPS", "")),
+        blocked_users=split_set(get("BLOCKED_USERS", "")),
 
-        require_mention=str_to_bool(os.getenv("REQUIRE_MENTION", "true"), True),
-        keywords=split_set(os.getenv("KEYWORDS", "hermes,赫尔墨斯,小助手")),
-        private_chat_enabled=str_to_bool(os.getenv("PRIVATE_CHAT_ENABLED", "true"), True),
-        group_chat_enabled=str_to_bool(os.getenv("GROUP_CHAT_ENABLED", "true"), True),
+        require_mention=str_to_bool(get("REQUIRE_MENTION", "true"), True),
+        keywords=split_set(get("KEYWORDS", "hermes,赫尔墨斯,小助手")),
+        private_chat_enabled=str_to_bool(get("PRIVATE_CHAT_ENABLED", "true"), True),
+        group_chat_enabled=str_to_bool(get("GROUP_CHAT_ENABLED", "true"), True),
 
-        max_reply_length=max(200, int(os.getenv("MAX_REPLY_LENGTH", "1200"))),
-        send_interval_ms=max(0, int(os.getenv("SEND_INTERVAL_MS", "600"))),
-        request_timeout=max(10, int(os.getenv("REQUEST_TIMEOUT", "180"))),
-        reject_when_busy=str_to_bool(os.getenv("REJECT_WHEN_BUSY", "true"), True),
+        max_reply_length=max(200, int(get("MAX_REPLY_LENGTH", "1200"))),
+        send_interval_ms=max(0, int(get("SEND_INTERVAL_MS", "600"))),
+        request_timeout=max(10, int(get("REQUEST_TIMEOUT", "180"))),
+        reject_when_busy=str_to_bool(get("REJECT_WHEN_BUSY", "true"), True),
 
-        health_server_enabled=str_to_bool(os.getenv("HEALTH_SERVER_ENABLED", "true"), True),
-        health_host=os.getenv("HEALTH_HOST", "127.0.0.1").strip(),
-        health_port=int(os.getenv("HEALTH_PORT", "8303")),
+        health_server_enabled=str_to_bool(get("HEALTH_SERVER_ENABLED", "true"), True),
+        health_host=get("HEALTH_HOST", "127.0.0.1"),
+        health_port=int(get("HEALTH_PORT", "8303")),
 
-        media_enabled=str_to_bool(os.getenv("MEDIA_ENABLED", "true"), True),
-        media_dir=os.getenv("MEDIA_DIR", "./data/media").strip(),
-        artifact_dir=os.getenv("ARTIFACT_DIR", "./data/artifacts").strip(),
-        max_upload_size_mb=max(1, int(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))),
-        max_artifact_size_mb=max(1, int(os.getenv("MAX_ARTIFACT_SIZE_MB", "100"))),
+        media_enabled=str_to_bool(get("MEDIA_ENABLED", "true"), True),
+        media_dir=get("MEDIA_DIR", "./data/media"),
+        artifact_dir=get("ARTIFACT_DIR", "./data/artifacts"),
+        max_upload_size_mb=max(1, int(get("MAX_UPLOAD_SIZE_MB", "50"))),
+        max_artifact_size_mb=max(1, int(get("MAX_ARTIFACT_SIZE_MB", "100"))),
         allowed_upload_extensions=split_set(
-            os.getenv(
+            get(
                 "ALLOWED_UPLOAD_EXTENSIONS",
                 ".txt,.md,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.gif,.webp,.zip,.cpp,.c,.h,.hpp,.py,.json,.yaml,.yml,.csv",
             )
         ),
         allowed_image_extensions=split_set(
-            os.getenv("ALLOWED_IMAGE_EXTENSIONS", ".png,.jpg,.jpeg,.gif,.webp")
+            get("ALLOWED_IMAGE_EXTENSIONS", ".png,.jpg,.jpeg,.gif,.webp")
         ),
         allowed_file_extensions=split_set(
-            os.getenv(
+            get(
                 "ALLOWED_FILE_EXTENSIONS",
                 ".txt,.md,.pdf,.docx,.xlsx,.zip,.png,.jpg,.jpeg,.gif,.webp,.cpp,.c,.h,.hpp,.py,.json,.yaml,.yml,.csv",
             )
         ),
     )
+
+
+def apply_config_update(target: Config, source: Config) -> list[str]:
+    """把新的配置原地应用到旧 Config 对象。
+
+    返回发生变化的字段名列表。
+    """
+    changed: list[str] = []
+
+    for item in fields(Config):
+        old_value: Any = getattr(target, item.name)
+        new_value: Any = getattr(source, item.name)
+
+        if old_value != new_value:
+            setattr(target, item.name, new_value)
+            changed.append(item.name)
+
+    return changed
+
+
+def public_config_snapshot(config: Config) -> dict[str, Any]:
+    """生成可展示的配置快照。
+
+    注意：这里会隐藏 token / key，避免 /status 泄露敏感信息。
+    """
+    hidden = "***" if config.hermes_api_key else ""
+
+    return {
+        "env_file": config.env_file,
+        "env_reload_enabled": config.env_reload_enabled,
+        "env_reload_interval": config.env_reload_interval,
+        "onebot_ws_url": config.onebot_ws_url,
+        "onebot_access_token": "***" if config.onebot_access_token else "",
+        "hermes_base_url": config.hermes_base_url,
+        "hermes_api_key": hidden,
+        "manage_hermes_process": config.manage_hermes_process,
+        "default_profile": config.default_profile,
+        "allowed_profiles": sorted(config.allowed_profiles),
+        "bot_name": config.bot_name,
+        "bot_qq": config.bot_qq,
+        "require_mention": config.require_mention,
+        "keywords": sorted(config.keywords),
+        "private_chat_enabled": config.private_chat_enabled,
+        "group_chat_enabled": config.group_chat_enabled,
+        "media_enabled": config.media_enabled,
+        "media_dir": config.media_dir,
+        "artifact_dir": config.artifact_dir,
+    }

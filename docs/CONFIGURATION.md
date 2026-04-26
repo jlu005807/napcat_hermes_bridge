@@ -1,5 +1,40 @@
 # 配置说明
 
+## 0. `.env` 热重载配置
+
+```env
+ENV_FILE=.env
+ENV_RELOAD_ENABLED=true
+ENV_RELOAD_INTERVAL=3
+```
+
+### `ENV_FILE`
+
+指定配置文件路径，默认是 `.env`。
+
+### `ENV_RELOAD_ENABLED`
+
+是否启用后台热重载。
+
+### `ENV_RELOAD_INTERVAL`
+
+检查 `.env` 文件变化的间隔，单位秒。
+
+管理员也可以在 QQ 中发送：
+
+```text
+/reloadenv
+```
+
+手动重载配置。
+
+更多说明见：
+
+```text
+docs/ENV_RELOAD.md
+```
+
+
 项目使用 `.env` 作为本地配置文件。
 
 不要提交 `.env` 到 Git。  

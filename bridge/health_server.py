@@ -31,6 +31,9 @@ async def start_health_server(config: Config, profile_manager: HermesProfileMana
                 "media_enabled": config.media_enabled,
                 "media_dir": config.media_dir,
                 "artifact_dir": config.artifact_dir,
+                "env_file": config.env_file,
+                "env_reload_enabled": config.env_reload_enabled,
+                "env_reload_interval": config.env_reload_interval,
             }
         )
 

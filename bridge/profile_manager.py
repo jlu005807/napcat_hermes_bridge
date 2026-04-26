@@ -128,6 +128,24 @@ class HermesProfileManager:
 
         return base_cmd + ["-p", profile, "gateway"]
 
+    async def on_config_reloaded(self, changed_fields: list[str]) -> list[str]:
+        """
+        .env 热重载后的回调。
+
+        这里不主动重启 Hermes，避免用户保存 .env 时中断正在处理的对话。
+        如果修改了端口、API key、Hermes 命令等配置，用户可以手动执行：
+            /profile restart
+        """
+        warnings: list[str] = []
+
+        if self.current_profile not in self.config.allowed_profiles:
+            warnings.append(
+                f"当前 profile={self.current_profile} 不在新的 ALLOWED_PROFILES 中，"
+                "当前会话仍会保持；建议管理员切换到允许的 profile。"
+            )
+
+        return warnings
+
     async def start(self, profile: str) -> None:
         """启动指定 Hermes profile 的 gateway。"""
         if profile not in self.config.allowed_profiles:

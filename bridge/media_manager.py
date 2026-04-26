@@ -54,6 +54,18 @@ class MediaManager:
         self.incoming_dir = self.media_dir / "incoming"
         self.incoming_dir.mkdir(parents=True, exist_ok=True)
 
+    def _refresh_dirs(self) -> None:
+        """根据最新 Config 刷新媒体目录。
+
+        这样 MEDIA_DIR 热重载后，新的上传文件会保存到新目录。
+        """
+        new_media_dir = Path(self.config.media_dir).resolve()
+        if new_media_dir != self.media_dir:
+            self.media_dir = new_media_dir
+            self.incoming_dir = self.media_dir / "incoming"
+
+        self.incoming_dir.mkdir(parents=True, exist_ok=True)
+
     async def collect_from_event(self, event: dict[str, Any]) -> list[SavedMedia]:
         """
         从 OneBot 消息事件中收集并保存图片/文件。
@@ -62,6 +74,8 @@ class MediaManager:
         """
         if not self.config.media_enabled:
             return []
+
+        self._refresh_dirs()
 
         message = event.get("message")
         if not isinstance(message, list):

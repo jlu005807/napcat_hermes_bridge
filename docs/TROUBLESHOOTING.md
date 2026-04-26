@@ -245,3 +245,39 @@ Hermes 是否能读取取决于：
 4. 先只接一个测试群
 5. 不要频繁发送大文件
 ```
+
+
+## 14. 修改 `.env` 后没有生效
+
+先确认：
+
+```env
+ENV_RELOAD_ENABLED=true
+```
+
+也可以手动执行：
+
+```text
+/reloadenv
+```
+
+如果修改的是下面配置，可能需要重启连接或重启 Hermes profile：
+
+```text
+ONEBOT_WS_URL
+ONEBOT_ACCESS_TOKEN
+HERMES_CMD
+HERMES_HOST
+HERMES_PORT
+HERMES_BASE_URL
+HERMES_API_KEY
+MANAGE_HERMES_PROCESS
+```
+
+Hermes 相关配置可以尝试：
+
+```text
+/profile restart
+```
+
+OneBot 连接地址或 token 修改后，建议重启 bridge。

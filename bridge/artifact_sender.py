@@ -33,6 +33,17 @@ class ArtifactSender:
         self.artifact_dir = Path(config.artifact_dir).resolve()
         self.artifact_dir.mkdir(parents=True, exist_ok=True)
 
+    def _refresh_dirs(self) -> None:
+        """根据最新 Config 刷新 artifact 目录。
+
+        这样 ARTIFACT_DIR 热重载后，send_image/send_file 会立即使用新目录。
+        """
+        new_artifact_dir = Path(self.config.artifact_dir).resolve()
+        if new_artifact_dir != self.artifact_dir:
+            self.artifact_dir = new_artifact_dir
+
+        self.artifact_dir.mkdir(parents=True, exist_ok=True)
+
     async def send_directives(
         self,
         event: dict[str, Any],
@@ -43,6 +54,8 @@ class ArtifactSender:
 
         返回发送结果文本，用于在 QQ 中提示成功/失败。
         """
+        self._refresh_dirs()
+
         results: list[str] = []
 
         for directive in directives:

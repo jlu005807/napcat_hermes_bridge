@@ -15,6 +15,7 @@ import asyncio
 import signal
 
 from bridge.config import load_config
+from bridge.config_reloader import ConfigReloader
 from bridge.health_server import start_health_server
 from bridge.hermes_client import HermesClient
 from bridge.onebot_client import OneBotClient
@@ -36,6 +37,12 @@ async def run_once() -> None:
     profile_manager = HermesProfileManager(config, state)
     await profile_manager.init()
 
+    config_reloader = ConfigReloader(
+        config=config,
+        after_reload=profile_manager.on_config_reloaded,
+    )
+    await config_reloader.start()
+
     onebot = OneBotClient(
         ws_url=config.onebot_ws_url,
         access_token=config.onebot_access_token,
@@ -51,6 +58,7 @@ async def run_once() -> None:
         onebot=onebot,
         hermes=hermes,
         profile_manager=profile_manager,
+        config_reloader=config_reloader,
     )
 
     await start_health_server(config, profile_manager)
@@ -61,6 +69,7 @@ async def run_once() -> None:
         await onebot.listen(router.handle)
     finally:
         await onebot.close()
+        await config_reloader.stop()
         await profile_manager.stop()
 
 

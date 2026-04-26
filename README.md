@@ -9,6 +9,7 @@ README.md                         # 项目总览与基础使用
 docs/QUICKSTART.md                # 最短路径跑通项目
 docs/ARCHITECTURE.md              # 项目架构与消息链路
 docs/CONFIGURATION.md             # .env 配置项完整说明
+docs/ENV_RELOAD.md                 # .env 热重载说明
 docs/NAPCAT_SETUP.md              # NapCat / OneBot 配置说明
 docs/PROFILE_SWITCHING.md         # Hermes default agent 与 profile 切换
 docs/MEDIA_AND_ARTIFACTS.md       # 图片/文件输入输出说明
@@ -16,6 +17,7 @@ docs/SECURITY.md                  # 安全边界与敏感文件防护
 docs/TROUBLESHOOTING.md           # 常见问题排查
 docs/PING.md                      # /ping 分层连通性检查
 docs/DEV_NOTES.md                 # 开发与扩展说明
+docs/CODE_STYLE.md                # 代码风格说明
 ```
 
 如果你只是想先跑通，优先看：
@@ -61,6 +63,7 @@ docs/DEV_NOTES.md                 # 开发与扩展说明
 5. 用户上传图片/文件保存到 data/media/incoming
 6. Hermes 通过 [[send_image:path]] / [[send_file:path]] 返回 artifact
 7. 路径、扩展名、文件大小、敏感文件名安全校验
+8. .env 自动热重载和 /reloadenv 手动重载
 ```
 
 暂不包含：
@@ -333,6 +336,10 @@ nano .env
 最小配置示例：
 
 ```env
+ENV_FILE=.env
+ENV_RELOAD_ENABLED=true
+ENV_RELOAD_INTERVAL=3
+
 ONEBOT_WS_URL=ws://127.0.0.1:3001
 ONEBOT_ACCESS_TOKEN=
 
