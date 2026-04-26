@@ -1,0 +1,332 @@
+"""
+用户上传图片/文件处理模块。
+
+目标：
+1. 从 OneBot 消息段中提取图片和文件。
+2. 尽量下载/保存到 data/media/incoming。
+3. 把本地路径整理进 prompt，交给 Hermes。
+
+注意：
+不同 NapCat / OneBot 版本对 file/image 字段可能略有差异。
+本模块做了多种兼容：
+- image.url
+- file.url
+- file.file
+- get_image
+- get_file
+- download_file
+"""
+
+from __future__ import annotations
+
+import base64
+import time
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+from urllib.parse import urlparse
+
+import httpx
+
+from bridge.config import Config
+from bridge.onebot_client import OneBotClient
+from bridge.security import sanitize_filename, validate_existing_file, normalize_ext_set
+
+
+@dataclass
+class SavedMedia:
+    """保存后的用户媒体文件。"""
+
+    kind: str
+    original_name: str
+    path: Path
+    source: str
+
+
+class MediaManager:
+    """处理用户上传的图片/文件。"""
+
+    def __init__(self, config: Config, onebot: OneBotClient):
+        self.config = config
+        self.onebot = onebot
+
+        self.media_dir = Path(config.media_dir).resolve()
+        self.incoming_dir = self.media_dir / "incoming"
+        self.incoming_dir.mkdir(parents=True, exist_ok=True)
+
+    async def collect_from_event(self, event: dict[str, Any]) -> list[SavedMedia]:
+        """
+        从 OneBot 消息事件中收集并保存图片/文件。
+
+        如果 MEDIA_ENABLED=false，直接返回空列表。
+        """
+        if not self.config.media_enabled:
+            return []
+
+        message = event.get("message")
+        if not isinstance(message, list):
+            return []
+
+        saved: list[SavedMedia] = []
+
+        for seg in message:
+            if not isinstance(seg, dict):
+                continue
+
+            seg_type = seg.get("type")
+            data = seg.get("data", {}) or {}
+
+            if seg_type == "image":
+                item = await self._save_image_segment(data)
+                if item:
+                    saved.append(item)
+
+            elif seg_type == "file":
+                item = await self._save_file_segment(data)
+                if item:
+                    saved.append(item)
+
+        return saved
+
+    def build_media_prompt(self, media: list[SavedMedia]) -> str:
+        """把上传文件整理成传给 Hermes 的文本说明。"""
+        if not media:
+            return ""
+
+        lines = ["用户上传了以下图片/文件，bridge 已保存到本地："]
+
+        for index, item in enumerate(media, 1):
+            lines.extend(
+                [
+                    f"{index}. 类型：{item.kind}",
+                    f"   原始文件名：{item.original_name}",
+                    f"   本地路径：{item.path}",
+                    f"   来源：{item.source}",
+                ]
+            )
+
+        lines.extend(
+            [
+                "",
+                "如果当前 Hermes profile 有读取本地文件或视觉处理能力，可以根据这些路径继续处理。",
+                "如果需要返回生成的图片或文件，请把结果放到 ARTIFACT_DIR 目录下，并在回复中使用：",
+                "[[send_image:相对路径/图片.png]]",
+                "[[send_file:相对路径/文件.pdf]]",
+            ]
+        )
+
+        return "\n".join(lines)
+
+    async def _save_image_segment(self, data: dict[str, Any]) -> SavedMedia | None:
+        """保存 image 消息段。"""
+        original = str(data.get("file") or data.get("filename") or data.get("name") or "image")
+        url = str(data.get("url") or "").strip()
+
+        if url:
+            return await self._download_url(
+                kind="image",
+                url=url,
+                original_name=original,
+            )
+
+        file_value = str(data.get("file") or "").strip()
+
+        # base64://
+        if file_value.startswith("base64://"):
+            return await self._save_base64(
+                kind="image",
+                payload=file_value.removeprefix("base64://"),
+                original_name=original,
+            )
+
+        # file:// 或本地路径
+        if file_value.startswith("file://"):
+            return await self._copy_local_file(
+                kind="image",
+                local_path=file_value.removeprefix("file://"),
+                original_name=original,
+            )
+
+        if file_value and Path(file_value).exists():
+            return await self._copy_local_file(
+                kind="image",
+                local_path=file_value,
+                original_name=original,
+            )
+
+        # 尝试 NapCat get_image
+        if file_value:
+            try:
+                info = await self.onebot.call_api("get_image", {"file": file_value}, timeout=15)
+                if isinstance(info, dict):
+                    path = info.get("file") or info.get("path")
+                    if path and Path(str(path)).exists():
+                        return await self._copy_local_file(
+                            kind="image",
+                            local_path=str(path),
+                            original_name=original,
+                        )
+                    got_url = info.get("url")
+                    if got_url:
+                        return await self._download_url(
+                            kind="image",
+                            url=str(got_url),
+                            original_name=original,
+                        )
+            except Exception as exc:
+                print(f"[Media] get_image failed: {exc}")
+
+        return None
+
+    async def _save_file_segment(self, data: dict[str, Any]) -> SavedMedia | None:
+        """保存 file 消息段。"""
+        original = str(
+            data.get("name")
+            or data.get("file_name")
+            or data.get("filename")
+            or data.get("file")
+            or "file"
+        )
+        url = str(data.get("url") or "").strip()
+
+        if url:
+            return await self._download_url(
+                kind="file",
+                url=url,
+                original_name=original,
+            )
+
+        file_value = str(data.get("file") or data.get("file_id") or data.get("id") or "").strip()
+
+        if file_value.startswith("base64://"):
+            return await self._save_base64(
+                kind="file",
+                payload=file_value.removeprefix("base64://"),
+                original_name=original,
+            )
+
+        if file_value.startswith("file://"):
+            return await self._copy_local_file(
+                kind="file",
+                local_path=file_value.removeprefix("file://"),
+                original_name=original,
+            )
+
+        if file_value and Path(file_value).exists():
+            return await self._copy_local_file(
+                kind="file",
+                local_path=file_value,
+                original_name=original,
+            )
+
+        # 尝试 get_file
+        if file_value:
+            try:
+                info = await self.onebot.call_api("get_file", {"file_id": file_value}, timeout=20)
+                if isinstance(info, dict):
+                    path = info.get("file") or info.get("path")
+                    if path and Path(str(path)).exists():
+                        return await self._copy_local_file(
+                            kind="file",
+                            local_path=str(path),
+                            original_name=original,
+                        )
+                    got_url = info.get("url")
+                    if got_url:
+                        return await self._download_url(
+                            kind="file",
+                            url=str(got_url),
+                            original_name=original,
+                        )
+            except Exception as exc:
+                print(f"[Media] get_file failed: {exc}")
+
+        return None
+
+    async def _download_url(self, kind: str, url: str, original_name: str) -> SavedMedia:
+        """从 URL 下载文件。"""
+        ext = self._guess_ext(original_name, url)
+        target = self._make_target_path(kind, original_name, ext)
+
+        async with httpx.AsyncClient(timeout=60, follow_redirects=True) as client:
+            resp = await client.get(url)
+            resp.raise_for_status()
+            target.write_bytes(resp.content)
+
+        self._validate_upload(target)
+
+        return SavedMedia(
+            kind=kind,
+            original_name=original_name,
+            path=target,
+            source=url,
+        )
+
+    async def _save_base64(self, kind: str, payload: str, original_name: str) -> SavedMedia:
+        """保存 base64:// 文件。"""
+        ext = self._guess_ext(original_name, "")
+        target = self._make_target_path(kind, original_name, ext)
+        target.write_bytes(base64.b64decode(payload))
+
+        self._validate_upload(target)
+
+        return SavedMedia(
+            kind=kind,
+            original_name=original_name,
+            path=target,
+            source="base64",
+        )
+
+    async def _copy_local_file(self, kind: str, local_path: str, original_name: str) -> SavedMedia:
+        """复制本地文件到 incoming 目录。"""
+        src = Path(local_path).expanduser().resolve()
+        ext = self._guess_ext(original_name or src.name, str(src))
+        target = self._make_target_path(kind, original_name or src.name, ext)
+        target.write_bytes(src.read_bytes())
+
+        self._validate_upload(target)
+
+        return SavedMedia(
+            kind=kind,
+            original_name=original_name or src.name,
+            path=target,
+            source=str(src),
+        )
+
+    def _validate_upload(self, path: Path) -> None:
+        """校验用户上传文件。"""
+        validate_existing_file(
+            path=path,
+            allowed_exts=self.config.allowed_upload_extensions,
+            max_size_mb=self.config.max_upload_size_mb,
+        )
+
+    def _guess_ext(self, original_name: str, source: str) -> str:
+        """猜测扩展名。"""
+        name_ext = Path(original_name).suffix.lower()
+        if name_ext:
+            return name_ext
+
+        if source:
+            parsed = urlparse(source)
+            ext = Path(parsed.path).suffix.lower()
+            if ext:
+                return ext
+
+        return ".bin"
+
+    def _make_target_path(self, kind: str, original_name: str, ext: str) -> Path:
+        """生成保存路径。"""
+        allowed = normalize_ext_set(self.config.allowed_upload_extensions)
+        if allowed and ext.lower() not in allowed:
+            # 如果猜不到合法扩展名，保留 .bin 会被校验拒绝
+            pass
+
+        ts = time.strftime("%Y%m%d_%H%M%S")
+        safe = sanitize_filename(original_name, fallback=kind)
+
+        # 如果原始文件名没有扩展名，补上 ext
+        if not Path(safe).suffix and ext:
+            safe = safe + ext
+
+        return self.incoming_dir / f"{ts}_{safe}"

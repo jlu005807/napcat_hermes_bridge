@@ -11,6 +11,8 @@
 - 单 Hermes gateway 固定端口运行
 - QQ 命令切换 Hermes profile
 - 不同 profile 使用不同 `config.yaml`、`.env`、`SOUL.md`、skills 和 memories
+- 用户上传图片/文件后保存到 `data/media/incoming` 并传给 Hermes
+- Hermes artifact 输出：`[[send_image:path]]` / `[[send_file:path]]`
 - 中文注释，方便学习和二次开发
 - 安全 `.gitignore`，避免提交密钥和运行状态
 
@@ -71,9 +73,16 @@ napcat_hermes_bridge/
 │   ├── profile_manager.py  # 启动、停止、切换 Hermes profile
 │   ├── message_parser.py   # 解析 OneBot 消息段
 │   ├── formatter.py        # 清洗 Markdown，适配 QQ
+│   ├── media_manager.py    # 保存用户上传图片/文件
+│   ├── artifact_parser.py  # 解析 [[send_image:path]] / [[send_file:path]]
+│   ├── artifact_sender.py  # 安全发送图片/文件 artifact
+│   ├── security.py         # 路径、扩展名、大小安全校验
 │   ├── health_server.py    # 健康检查服务
 │   └── router.py           # 消息触发、命令处理、转发 Hermes
 └── data/
+    ├── media/
+    │   └── incoming/       # 用户上传图片/文件保存目录
+    ├── artifacts/          # Hermes 生成后允许发送的文件目录
     └── .gitkeep
 ```
 
@@ -282,6 +291,12 @@ ADMINS=你的QQ号
 
 REQUIRE_MENTION=true
 KEYWORDS=hermes,赫尔墨斯,小助手
+
+MEDIA_ENABLED=true
+MEDIA_DIR=./data/media
+ARTIFACT_DIR=./data/artifacts
+MAX_UPLOAD_SIZE_MB=50
+MAX_ARTIFACT_SIZE_MB=100
 ```
 
 关键配置说明：
@@ -297,6 +312,10 @@ KEYWORDS=hermes,赫尔墨斯,小助手
 | `ADMINS` | 管理员 QQ 号，只有管理员可以切换 profile |
 | `REQUIRE_MENTION` | 群聊是否必须 @ 或关键词触发 |
 | `KEYWORDS` | 群聊关键词触发列表 |
+| `MEDIA_DIR` | 用户上传图片/文件保存目录 |
+| `ARTIFACT_DIR` | Hermes 生成文件后允许发送的目录 |
+| `MAX_UPLOAD_SIZE_MB` | 用户上传文件大小限制 |
+| `MAX_ARTIFACT_SIZE_MB` | 机器人发送 artifact 大小限制 |
 
 ---
 
@@ -508,6 +527,12 @@ REQUIRE_MENTION=true
 
 ```env
 KEYWORDS=hermes,赫尔墨斯,小助手
+
+MEDIA_ENABLED=true
+MEDIA_DIR=./data/media
+ARTIFACT_DIR=./data/artifacts
+MAX_UPLOAD_SIZE_MB=50
+MAX_ARTIFACT_SIZE_MB=100
 ```
 
 如果设置：
@@ -565,7 +590,123 @@ qq-main-coder-v1
 
 ---
 
-## 11. 安全建议
+
+## 11. 图片/文件输入输出
+
+本项目支持三种能力：
+
+```text
+1. 用户上传图片/文件后，bridge 保存到 data/media/incoming
+2. bridge 把本地路径写入 prompt，交给 Hermes
+3. Hermes 回复 [[send_image:path]] 或 [[send_file:path]]，bridge 发送图片/文件到 QQ
+```
+
+### 11.1 用户上传图片/文件
+
+当用户在 QQ 中发送图片或文件时，bridge 会尽量从 OneBot 消息段中提取：
+
+```text
+image.url
+image.file
+file.url
+file.file
+file.file_id
+```
+
+并保存到：
+
+```text
+data/media/incoming/
+```
+
+然后传给 Hermes 的 prompt 会包含类似信息：
+
+```text
+用户上传了以下图片/文件，bridge 已保存到本地：
+1. 类型：image
+   原始文件名：xxx.jpg
+   本地路径：/absolute/path/data/media/incoming/xxx.jpg
+   来源：https://...
+```
+
+如果当前 Hermes profile 有读取本地文件或视觉能力，就可以根据路径处理。
+
+### 11.2 Hermes 发送图片
+
+Hermes 需要先把要发送的图片放到：
+
+```text
+data/artifacts/
+```
+
+然后在回复中输出：
+
+```text
+[[send_image:result.png]]
+```
+
+也支持子目录：
+
+```text
+[[send_image:images/result.png]]
+```
+
+bridge 会检查该路径必须位于 `ARTIFACT_DIR` 内，然后用 OneBot 图片消息段发送。
+
+### 11.3 Hermes 发送文件
+
+Hermes 需要先把要发送的文件放到：
+
+```text
+data/artifacts/
+```
+
+然后在回复中输出：
+
+```text
+[[send_file:report.pdf]]
+```
+
+群聊中会调用：
+
+```text
+upload_group_file
+```
+
+私聊中会调用：
+
+```text
+upload_private_file
+```
+
+### 11.4 安全限制
+
+为了防止敏感文件泄露，bridge 会限制：
+
+```text
+1. 只能发送 ARTIFACT_DIR 目录内的文件
+2. 禁止 ../ 路径穿越
+3. 禁止发送 .env、auth.json、*.key、*.pem 等敏感文件名
+4. 限制扩展名
+5. 限制文件大小
+```
+
+例如，下面这种会被拒绝：
+
+```text
+[[send_file:/home/ozy/.hermes/.env]]
+[[send_file:../../.env]]
+```
+
+推荐让 Hermes profile 在 SOUL.md 中记住：
+
+```text
+如果需要给 QQ 用户返回文件，请先把文件保存到 ARTIFACT_DIR，然后回复 [[send_file:相对路径]]。
+如果需要给 QQ 用户返回图片，请先把图片保存到 ARTIFACT_DIR，然后回复 [[send_image:相对路径]]。
+```
+
+
+## 12. 安全建议
 
 ### 不要提交 `.env`
 
@@ -607,7 +748,7 @@ ADMINS=你的QQ号
 
 ---
 
-## 12. 常见问题
+## 13. 常见问题
 
 ### 1）连接不上 NapCat
 
@@ -687,7 +828,7 @@ Hermes gateway 启动超时
 
 ---
 
-## 13. 后续扩展方向
+## 14. 后续扩展方向
 
 当前版本默认是全局单会话。
 
@@ -707,7 +848,7 @@ Hermes gateway 启动超时
 
 ---
 
-## 14. 代码阅读顺序
+## 15. 代码阅读顺序
 
 建议你按这个顺序看：
 
@@ -718,6 +859,10 @@ bridge/onebot_client.py
 bridge/router.py
 bridge/hermes_client.py
 bridge/profile_manager.py
+bridge/media_manager.py
+bridge/artifact_parser.py
+bridge/artifact_sender.py
+bridge/security.py
 bridge/message_parser.py
 bridge/formatter.py
 bridge/state.py
@@ -731,3 +876,38 @@ profile_manager.py Hermes profile 怎么切换
 hermes_client.py   怎么调用 /v1/responses
 onebot_client.py   怎么和 NapCat 通信
 ```
+
+
+## 16. Artifact 常见问题
+
+### 1）`[[send_image:path]]` 没有发送
+
+检查：
+
+```text
+1. 文件是否真的存在于 ARTIFACT_DIR
+2. path 是否是相对 ARTIFACT_DIR 的路径
+3. 扩展名是否在 ALLOWED_IMAGE_EXTENSIONS 中
+4. 文件是否超过 MAX_ARTIFACT_SIZE_MB
+```
+
+### 2）`[[send_file:path]]` 被拒绝
+
+bridge 会拒绝：
+
+```text
+.env
+auth.json
+*.key
+*.pem
+../ 路径穿越
+ARTIFACT_DIR 外的绝对路径
+```
+
+这是为了防止 Hermes 被提示注入后泄露本地密钥。
+
+### 3）用户上传图片后 Hermes 看不到内容
+
+当前 bridge 会保存图片并把路径传给 Hermes。  
+是否能真正理解图片，取决于当前 Hermes profile 是否有视觉模型或读取本地文件的工具能力。
+

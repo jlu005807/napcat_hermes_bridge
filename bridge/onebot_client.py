@@ -135,6 +135,62 @@ class OneBotClient:
             },
         )
 
+    async def send_segments_private_msg(self, user_id: str, message: list[dict[str, Any]]) -> Any:
+        """发送私聊消息段，例如图片消息段。"""
+        return await self.call_api(
+            "send_private_msg",
+            {
+                "user_id": int(user_id),
+                "message": message,
+            },
+        )
+
+    async def send_segments_group_msg(self, group_id: str, message: list[dict[str, Any]]) -> Any:
+        """发送群聊消息段，例如图片消息段。"""
+        return await self.call_api(
+            "send_group_msg",
+            {
+                "group_id": int(group_id),
+                "message": message,
+            },
+        )
+
+    async def send_segments_reply(self, event: dict[str, Any], message: list[dict[str, Any]]) -> None:
+        """根据消息事件类型自动发送消息段。"""
+        message_type = event.get("message_type")
+
+        if message_type == "private":
+            await self.send_segments_private_msg(str(event["user_id"]), message)
+
+        elif message_type == "group":
+            await self.send_segments_group_msg(str(event["group_id"]), message)
+
+    async def upload_group_file(self, group_id: str, file_path: str, name: str, folder: str = "/") -> Any:
+        """上传群文件。NapCat / OneBot 扩展 API。"""
+        return await self.call_api(
+            "upload_group_file",
+            {
+                "group_id": int(group_id),
+                "file": file_path,
+                "name": name,
+                "folder": folder,
+            },
+            timeout=120,
+        )
+
+    async def upload_private_file(self, user_id: str, file_path: str, name: str) -> Any:
+        """上传私聊文件。NapCat / OneBot 扩展 API。"""
+        return await self.call_api(
+            "upload_private_file",
+            {
+                "user_id": int(user_id),
+                "file": file_path,
+                "name": name,
+            },
+            timeout=120,
+        )
+
+
     async def send_reply(self, event: dict[str, Any], message: str) -> None:
         """根据消息事件类型自动回复私聊或群聊。"""
         message_type = event.get("message_type")

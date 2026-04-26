@@ -64,3 +64,31 @@ hermes -p coder gateway
 ```env
 DEFAULT_PROFILE_MODEL=hermes-agent
 ```
+
+
+## 5. 图片/文件能力
+
+输入方向：
+
+```text
+QQ 图片/文件 -> MediaManager -> data/media/incoming -> prompt 本地路径 -> Hermes
+```
+
+输出方向：
+
+```text
+Hermes 回复 [[send_image:path]] / [[send_file:path]]
+-> ArtifactParser
+-> ArtifactSender
+-> 路径安全校验
+-> OneBot 发送图片或上传文件
+```
+
+安全边界：
+
+```text
+用户上传目录：MEDIA_DIR/incoming
+允许发送目录：ARTIFACT_DIR
+```
+
+Hermes 只能要求发送 ARTIFACT_DIR 下的文件，不能发送系统任意路径。

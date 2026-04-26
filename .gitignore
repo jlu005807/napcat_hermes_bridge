@@ -57,6 +57,7 @@ secret.*
 # 运行状态、日志、缓存
 data/*
 !data/.gitkeep
+!data/**/.gitkeep
 logs/
 *.log
 *.db

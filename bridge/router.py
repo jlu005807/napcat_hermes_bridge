@@ -13,9 +13,12 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
+from bridge.artifact_parser import parse_artifact_directives
+from bridge.artifact_sender import ArtifactSender
 from bridge.config import Config
 from bridge.formatter import clean_reply, split_long_text
 from bridge.hermes_client import HermesClient
+from bridge.media_manager import MediaManager
 from bridge.message_parser import extract_text, is_at_bot, is_command, parse_command
 from bridge.onebot_client import OneBotClient
 from bridge.profile_manager import HermesProfileManager
@@ -35,6 +38,12 @@ class MessageRouter:
         self.onebot = onebot
         self.hermes = hermes
         self.profile_manager = profile_manager
+
+        # 用户上传图片/文件处理器
+        self.media_manager = MediaManager(config, onebot)
+
+        # Hermes artifact 输出发送器
+        self.artifact_sender = ArtifactSender(config, onebot)
 
         # 当前版本先使用全局处理锁，避免多个 QQ 消息同时打到同一个 Hermes conversation
         self.ask_lock = asyncio.Lock()
@@ -64,11 +73,15 @@ class MessageRouter:
         raw_message = event.get("message")
         text = extract_text(raw_message, bot_qq)
 
-        if not text:
+        # 收集用户上传的图片/文件。即使没有文字，只有图片/文件，也允许触发。
+        media_items = await self.media_manager.collect_from_event(event)
+        media_prompt = self.media_manager.build_media_prompt(media_items)
+
+        if not text and not media_items:
             return
 
         # 群聊必须满足触发规则：@机器人 / 关键词 / 关闭 require_mention
-        if message_type == "group" and not self._triggered(event, text, bot_qq):
+        if message_type == "group" and not self._triggered(event, text, bot_qq, has_media=bool(media_items)):
             return
 
         # 命令优先处理，不进入 Hermes
@@ -77,7 +90,7 @@ class MessageRouter:
             if handled:
                 return
 
-        await self._ask_hermes(event, text)
+        await self._ask_hermes(event, text, media_prompt)
 
     def _allowed(self, user_id: str, group_id: str, message_type: str) -> bool:
         """权限判断。"""
@@ -101,7 +114,7 @@ class MessageRouter:
         """判断用户是否管理员。"""
         return user_id in self.config.admins
 
-    def _triggered(self, event: dict[str, Any], text: str, bot_qq: str) -> bool:
+    def _triggered(self, event: dict[str, Any], text: str, bot_qq: str, has_media: bool = False) -> bool:
         """群聊触发判断。"""
         raw_message = event.get("message")
 
@@ -220,6 +233,7 @@ class MessageRouter:
                 "",
                 f"当前 profile：{current}",
                 "群聊中默认需要 @机器人 或包含关键词才会触发。",
+                "Hermes 可通过 [[send_image:path]] / [[send_file:path]] 发送 artifact。",
             ]
         )
 
@@ -326,7 +340,7 @@ class MessageRouter:
             "未知 profile 命令。\n用法：/profile list 或 /profile use <name>",
         )
 
-    async def _ask_hermes(self, event: dict[str, Any], text: str) -> None:
+    async def _ask_hermes(self, event: dict[str, Any], text: str, media_prompt: str = "") -> None:
         """把普通消息转发给 Hermes，并回复 QQ。"""
         if self.ask_lock.locked() and self.config.reject_when_busy:
             await self.onebot.send_reply(event, "我正在处理上一条消息，稍等一下。")
@@ -334,26 +348,36 @@ class MessageRouter:
 
         async with self.ask_lock:
             try:
-                prompt = self._build_prompt(event, text)
-                reply = await self.hermes.ask(prompt)
-                reply = clean_reply(reply)
+                prompt = self._build_prompt(event, text, media_prompt)
+                raw_reply = await self.hermes.ask(prompt)
 
-                if not reply:
-                    reply = "Hermes 没有返回有效文本。"
+                # 先解析 artifact 指令，再清洗普通文本
+                text_reply, directives = parse_artifact_directives(raw_reply)
+                reply = clean_reply(text_reply)
 
-                chunks = split_long_text(reply, self.config.max_reply_length)
+                # 先发送普通文本，再发送图片/文件 artifact
+                if reply:
+                    chunks = split_long_text(reply, self.config.max_reply_length)
 
-                for index, chunk in enumerate(chunks):
-                    await self.onebot.send_reply(event, chunk)
+                    for index, chunk in enumerate(chunks):
+                        await self.onebot.send_reply(event, chunk)
 
-                    # 多段消息之间稍微等一下，减少 QQ 风控和刷屏
-                    if index < len(chunks) - 1 and self.config.send_interval_ms > 0:
-                        await asyncio.sleep(self.config.send_interval_ms / 1000)
+                        # 多段消息之间稍微等一下，减少 QQ 风控和刷屏
+                        if index < len(chunks) - 1 and self.config.send_interval_ms > 0:
+                            await asyncio.sleep(self.config.send_interval_ms / 1000)
+
+                if directives:
+                    results = await self.artifact_sender.send_directives(event, directives)
+                    if results:
+                        await self.onebot.send_reply(event, "\n".join(results))
+
+                if not reply and not directives:
+                    await self.onebot.send_reply(event, "Hermes 没有返回有效文本。")
 
             except Exception as exc:
                 await self.onebot.send_reply(event, f"调用 Hermes 失败：{exc}")
 
-    def _build_prompt(self, event: dict[str, Any], text: str) -> str:
+    def _build_prompt(self, event: dict[str, Any], text: str, media_prompt: str = "") -> str:
         """
         构造传给 Hermes 的提示词。
 
@@ -376,7 +400,8 @@ class MessageRouter:
                 f"群号：{group_id}\n"
                 f"发送者：{nickname}({user_id})\n"
                 f"请优先使用中文，回答简洁自然，适合 QQ 聊天场景。\n\n"
-                f"用户消息：{text}"
+                f"{media_prompt + chr(10) + chr(10) if media_prompt else ''}"
+                f"用户消息：{text or '[用户只上传了图片/文件，没有附加文字]'}"
             )
 
         return (
@@ -384,5 +409,6 @@ class MessageRouter:
             f"你现在通过 QQ 私聊与用户交流。\n"
             f"发送者：{nickname}({user_id})\n"
             f"请优先使用中文，回答简洁自然，适合 QQ 聊天场景。\n\n"
-            f"用户消息：{text}"
+            f"{media_prompt + chr(10) + chr(10) if media_prompt else ''}"
+            f"用户消息：{text or '[用户只上传了图片/文件，没有附加文字]'}"
         )

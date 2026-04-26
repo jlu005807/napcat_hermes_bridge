@@ -28,6 +28,9 @@ async def start_health_server(config: Config, profile_manager: HermesProfileMana
                 "managed": status.managed,
                 "hermes_process_running": status.process_running,
                 "conversation": profile_manager.get_conversation_name(),
+                "media_enabled": config.media_enabled,
+                "media_dir": config.media_dir,
+                "artifact_dir": config.artifact_dir,
             }
         )
 

@@ -82,6 +82,16 @@ class Config:
     health_host: str
     health_port: int
 
+    # 图片/文件输入输出
+    media_enabled: bool
+    media_dir: str
+    artifact_dir: str
+    max_upload_size_mb: int
+    max_artifact_size_mb: int
+    allowed_upload_extensions: set[str]
+    allowed_image_extensions: set[str]
+    allowed_file_extensions: set[str]
+
 
 def load_config() -> Config:
     """从 .env 读取配置。"""
@@ -136,4 +146,25 @@ def load_config() -> Config:
         health_server_enabled=str_to_bool(os.getenv("HEALTH_SERVER_ENABLED", "true"), True),
         health_host=os.getenv("HEALTH_HOST", "127.0.0.1").strip(),
         health_port=int(os.getenv("HEALTH_PORT", "8303")),
+
+        media_enabled=str_to_bool(os.getenv("MEDIA_ENABLED", "true"), True),
+        media_dir=os.getenv("MEDIA_DIR", "./data/media").strip(),
+        artifact_dir=os.getenv("ARTIFACT_DIR", "./data/artifacts").strip(),
+        max_upload_size_mb=max(1, int(os.getenv("MAX_UPLOAD_SIZE_MB", "50"))),
+        max_artifact_size_mb=max(1, int(os.getenv("MAX_ARTIFACT_SIZE_MB", "100"))),
+        allowed_upload_extensions=split_set(
+            os.getenv(
+                "ALLOWED_UPLOAD_EXTENSIONS",
+                ".txt,.md,.pdf,.docx,.xlsx,.png,.jpg,.jpeg,.gif,.webp,.zip,.cpp,.c,.h,.hpp,.py,.json,.yaml,.yml,.csv",
+            )
+        ),
+        allowed_image_extensions=split_set(
+            os.getenv("ALLOWED_IMAGE_EXTENSIONS", ".png,.jpg,.jpeg,.gif,.webp")
+        ),
+        allowed_file_extensions=split_set(
+            os.getenv(
+                "ALLOWED_FILE_EXTENSIONS",
+                ".txt,.md,.pdf,.docx,.xlsx,.zip,.png,.jpg,.jpeg,.gif,.webp,.cpp,.c,.h,.hpp,.py,.json,.yaml,.yml,.csv",
+            )
+        ),
     )
