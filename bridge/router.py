@@ -84,7 +84,7 @@ class MessageRouter:
             return
 
         # 群聊必须满足触发规则：@机器人 / 关键词 / 关闭 require_mention
-        if message_type == "group" and not self._triggered(event, text, bot_qq, has_media=bool(media_items)):
+        if message_type == "group" and not self._triggered(event, text, bot_qq):
             return
 
         # 命令优先处理，不进入 Hermes
@@ -117,8 +117,14 @@ class MessageRouter:
         """判断用户是否管理员。"""
         return user_id in self.config.admins
 
-    def _triggered(self, event: dict[str, Any], text: str, bot_qq: str, has_media: bool = False) -> bool:
-        """群聊触发判断。"""
+    def _triggered(self, event: dict[str, Any], text: str, bot_qq: str) -> bool:
+        """群聊触发判断。
+
+        只有三种情况会触发：
+        1. @ 机器人；
+        2. 文本包含关键词；
+        3. REQUIRE_MENTION=false。
+        """
         raw_message = event.get("message")
 
         if is_at_bot(raw_message, bot_qq):
@@ -295,6 +301,9 @@ class MessageRouter:
                 f"- env_file：{self.config.env_file}",
                 f"- env_reload_enabled：{self.config.env_reload_enabled}",
                 f"- env_reload_interval：{self.config.env_reload_interval}s",
+                f"- media_enabled：{self.config.media_enabled}",
+                f"- media_dir：{self.config.media_dir}",
+                f"- artifact_dir：{self.config.artifact_dir}",
             ]
         )
 
@@ -420,6 +429,12 @@ class MessageRouter:
             except Exception as exc:
                 await self.onebot.send_reply(event, f"调用 Hermes 失败：{exc}")
 
+    def _media_prompt_block(self, media_prompt: str) -> str:
+        """把媒体说明包装成 prompt 片段。"""
+        if not media_prompt:
+            return ""
+        return f"{media_prompt}\n\n"
+
     def _build_prompt(self, event: dict[str, Any], text: str, media_prompt: str = "") -> str:
         """
         构造传给 Hermes 的提示词。
@@ -443,7 +458,7 @@ class MessageRouter:
                 f"群号：{group_id}\n"
                 f"发送者：{nickname}({user_id})\n"
                 f"请优先使用中文，回答简洁自然，适合 QQ 聊天场景。\n\n"
-                f"{media_prompt + chr(10) + chr(10) if media_prompt else ''}"
+                f"{self._media_prompt_block(media_prompt)}"
                 f"用户消息：{text or '[用户只上传了图片/文件，没有附加文字]'}"
             )
 
@@ -452,6 +467,6 @@ class MessageRouter:
             f"你现在通过 QQ 私聊与用户交流。\n"
             f"发送者：{nickname}({user_id})\n"
             f"请优先使用中文，回答简洁自然，适合 QQ 聊天场景。\n\n"
-            f"{media_prompt + chr(10) + chr(10) if media_prompt else ''}"
+            f"{self._media_prompt_block(media_prompt)}"
             f"用户消息：{text or '[用户只上传了图片/文件，没有附加文字]'}"
         )

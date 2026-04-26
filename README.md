@@ -18,6 +18,9 @@ docs/TROUBLESHOOTING.md           # 常见问题排查
 docs/PING.md                      # /ping 分层连通性检查
 docs/DEV_NOTES.md                 # 开发与扩展说明
 docs/CODE_STYLE.md                # 代码风格说明
+docs/MAINTENANCE.md               # 维护说明
+docs/RELEASE_CHECKLIST.md         # 发布检查清单
+CHANGELOG.md                      # 版本变更记录
 ```
 
 如果你只是想先跑通，优先看：
@@ -64,6 +67,7 @@ docs/CODE_STYLE.md                # 代码风格说明
 6. Hermes 通过 [[send_image:path]] / [[send_file:path]] 返回 artifact
 7. 路径、扩展名、文件大小、敏感文件名安全校验
 8. .env 自动热重载和 /reloadenv 手动重载
+9. 健康检查服务会在重连时释放端口，避免端口占用
 ```
 
 暂不包含：

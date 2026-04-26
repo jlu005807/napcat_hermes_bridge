@@ -7,6 +7,10 @@ napcat_hermes_bridge 程序入口。
 3. 启动当前 Hermes profile 的 gateway。
 4. 连接 NapCat / OneBot WebSocket。
 5. 持续监听 QQ 消息并转发给 Hermes。
+
+稳定性说明：
+run_once 内部任何阶段失败，都要清理已经启动的资源。
+例如 Hermes 启动成功后，OneBot 连接失败，也应该停止 Hermes 子进程。
 """
 
 from __future__ import annotations
@@ -16,7 +20,7 @@ import signal
 
 from bridge.config import load_config
 from bridge.config_reloader import ConfigReloader
-from bridge.health_server import start_health_server
+from bridge.health_server import HealthServer, start_health_server
 from bridge.hermes_client import HermesClient
 from bridge.onebot_client import OneBotClient
 from bridge.profile_manager import HermesProfileManager
@@ -31,46 +35,64 @@ async def run_once() -> None:
     if not config.hermes_api_key:
         raise RuntimeError("HERMES_API_KEY 未配置，请复制 .env.example 为 .env 后填写。")
 
-    state = StateStore()
-    await state.load()
-
-    profile_manager = HermesProfileManager(config, state)
-    await profile_manager.init()
-
-    config_reloader = ConfigReloader(
-        config=config,
-        after_reload=profile_manager.on_config_reloaded,
-    )
-    await config_reloader.start()
-
-    onebot = OneBotClient(
-        ws_url=config.onebot_ws_url,
-        access_token=config.onebot_access_token,
-    )
-
-    hermes = HermesClient(
-        config=config,
-        profile_manager=profile_manager,
-    )
-
-    router = MessageRouter(
-        config=config,
-        onebot=onebot,
-        hermes=hermes,
-        profile_manager=profile_manager,
-        config_reloader=config_reloader,
-    )
-
-    await start_health_server(config, profile_manager)
-
-    await onebot.connect()
+    onebot: OneBotClient | None = None
+    profile_manager: HermesProfileManager | None = None
+    config_reloader: ConfigReloader | None = None
+    health_server: HealthServer | None = None
 
     try:
+        state = StateStore()
+        await state.load()
+
+        profile_manager = HermesProfileManager(config, state)
+        await profile_manager.init()
+
+        config_reloader = ConfigReloader(
+            config=config,
+            after_reload=profile_manager.on_config_reloaded,
+        )
+        await config_reloader.start()
+
+        onebot = OneBotClient(
+            ws_url=config.onebot_ws_url,
+            access_token=config.onebot_access_token,
+        )
+
+        hermes = HermesClient(
+            config=config,
+            profile_manager=profile_manager,
+        )
+
+        router = MessageRouter(
+            config=config,
+            onebot=onebot,
+            hermes=hermes,
+            profile_manager=profile_manager,
+            config_reloader=config_reloader,
+        )
+
+        health_server = await start_health_server(config, profile_manager)
+
+        await onebot.connect()
         await onebot.listen(router.handle)
+
     finally:
-        await onebot.close()
-        await config_reloader.stop()
-        await profile_manager.stop()
+        # 释放顺序：
+        # 1. 先断开 OneBot，停止接收新消息；
+        # 2. 停止健康检查服务，释放端口；
+        # 3. 停止热重载任务；
+        # 4. 停止 Hermes 子进程。
+        if onebot:
+            await onebot.close()
+
+        if health_server:
+            await health_server.stop()
+
+        if config_reloader:
+            await config_reloader.stop()
+
+        if profile_manager:
+            await profile_manager.stop()
 
 
 async def main() -> None:
