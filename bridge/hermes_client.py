@@ -25,6 +25,40 @@ class HermesClient:
         self.config = config
         self.profile_manager = profile_manager
 
+    async def ping(self) -> tuple[bool, str]:
+        """
+        检查 bridge -> Hermes API Server 是否可用。
+
+        这里使用 /v1/models 做健康检查：
+        - 不会调用真实模型
+        - 不会污染 Hermes conversation
+        - 可以检查 API Server 和 API Key 是否正常
+        """
+        url = f"{self.config.hermes_base_url}/models"
+
+        current_profile = self.profile_manager.get_current_profile()
+        conversation = self.profile_manager.get_conversation_name()
+
+        headers = {
+            "Authorization": f"Bearer {self.config.hermes_api_key}",
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=5) as client:
+                resp = await client.get(url, headers=headers)
+
+            if resp.status_code in {401, 403}:
+                return False, f"HTTP {resp.status_code}，Hermes API Key 可能不匹配"
+
+            if resp.status_code >= 400:
+                return False, f"HTTP {resp.status_code}: {resp.text[:300]}"
+
+            return True, f"profile={current_profile}，conversation={conversation}"
+
+        except Exception as exc:
+            return False, f"连接失败：{exc}"
+
+
     async def ask(self, prompt: str) -> str:
         """向当前 Hermes profile 发送问题。"""
         url = f"{self.config.hermes_base_url}/responses"

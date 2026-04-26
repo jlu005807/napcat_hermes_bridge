@@ -89,6 +89,32 @@ class OneBotClient:
         """获取当前登录 QQ 的信息。"""
         return await self.call_api("get_login_info", {}, timeout=10)
 
+    async def ping(self) -> tuple[bool, str]:
+        """
+        检查 bridge -> NapCat action API 是否可用。
+
+        注意：
+        - 收到 /ping 命令本身，说明 QQ -> NapCat -> bridge 这一段已经通了。
+        - 这里额外调用 get_login_info，检查 bridge 是否能主动调用 NapCat action。
+        """
+        try:
+            info = await self.get_login_info()
+
+            if isinstance(info, dict):
+                user_id = info.get("user_id")
+                nickname = info.get("nickname") or info.get("user_name")
+
+                if user_id:
+                    if nickname:
+                        return True, f"OneBot action 可用，登录 QQ：{user_id}（{nickname}）"
+                    return True, f"OneBot action 可用，登录 QQ：{user_id}"
+
+            return True, "OneBot action 可用，但未获取到登录 QQ 信息"
+
+        except Exception as exc:
+            return False, f"OneBot action 调用失败：{exc}"
+
+
     async def send_private_msg(self, user_id: str, message: str) -> Any:
         """发送私聊消息。"""
         return await self.call_api(

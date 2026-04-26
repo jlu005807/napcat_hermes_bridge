@@ -276,11 +276,31 @@ curl http://127.0.0.1:8303/health
 /ping
 ```
 
-返回：
+返回分层连通性检查结果。
+
+完全连通时示例：
 
 ```text
-pong
+✅ 完全连通
+
+Bridge: ✅ OK - 已收到 QQ 消息
+NapCat: ✅ OK - OneBot action 可用，登录 QQ：123456789
+Hermes: ✅ OK - profile=qqbot，conversation=qq-main-qqbot-v0
+
+Hermes 地址：http://127.0.0.1:8643/v1
 ```
+
+如果 NapCat 和 bridge 已经连通，但 Hermes 不可用，会返回类似：
+
+```text
+⚠️ 部分连通
+
+Bridge: ✅ OK - 已收到 QQ 消息
+NapCat: ✅ OK - OneBot action 可用，登录 QQ：123456789
+Hermes: ❌ FAIL - 连接失败：无法访问 http://127.0.0.1:8643/v1/models
+```
+
+这表示 QQ -> NapCat -> bridge 正常，但 bridge -> Hermes 失败。
 
 查看帮助：
 
@@ -325,6 +345,89 @@ pong
 ```
 
 ---
+
+
+## 8.1 `/ping` 分层连通性说明
+
+`/ping` 不是简单返回 `pong`，而是检查三段链路：
+
+```text
+QQ -> NapCat -> bridge
+bridge -> NapCat action API
+bridge -> Hermes API Server
+```
+
+### 完全连通
+
+```text
+✅ 完全连通
+
+Bridge: ✅ OK - 已收到 QQ 消息
+NapCat: ✅ OK - OneBot action 可用，登录 QQ：123456789
+Hermes: ✅ OK - profile=qqbot，conversation=qq-main-qqbot-v0
+```
+
+表示：
+
+```text
+QQ -> NapCat -> bridge -> Hermes
+```
+
+全部正常。
+
+### Hermes 不可用
+
+```text
+⚠️ 部分连通
+
+Bridge: ✅ OK - 已收到 QQ 消息
+NapCat: ✅ OK - OneBot action 可用，登录 QQ：123456789
+Hermes: ❌ FAIL - 连接失败：...
+```
+
+表示：
+
+```text
+QQ -> NapCat -> bridge
+```
+
+正常，但是：
+
+```text
+bridge -> Hermes
+```
+
+失败。
+
+优先检查：
+
+```text
+1. Hermes gateway 是否启动
+2. 当前 profile 是否存在
+3. HERMES_PORT 是否正确
+4. HERMES_API_KEY 是否匹配 API_SERVER_KEY
+5. 端口是否被其他进程占用
+```
+
+### NapCat action 异常
+
+```text
+⚠️ 部分连通
+
+Bridge: ✅ OK - 已收到 QQ 消息
+NapCat: ❌ FAIL - OneBot action 调用失败：...
+Hermes: ✅ OK - profile=qqbot，conversation=qq-main-qqbot-v0
+```
+
+表示 bridge 能收到消息，但主动调用 NapCat action 出错。  
+优先检查：
+
+```text
+1. ONEBOT_ACCESS_TOKEN 是否正确
+2. NapCat 是否仍然登录 QQ
+3. OneBot WebSocket 是否允许 action 调用
+```
+
 
 ## 9. 群聊触发规则
 

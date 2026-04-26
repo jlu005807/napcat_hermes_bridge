@@ -124,7 +124,7 @@ class MessageRouter:
         cmd, args = parse_command(text)
 
         if cmd == "ping":
-            await self.onebot.send_reply(event, "pong")
+            await self._handle_ping(event)
             return True
 
         if cmd == "help":
@@ -145,6 +145,63 @@ class MessageRouter:
 
         return False
 
+    async def _handle_ping(self, event: dict[str, Any]) -> None:
+        """
+        分层连通性检查。
+
+        /ping 能进入这个函数，说明：
+        QQ -> NapCat -> bridge 这一段已经成功。
+
+        接下来额外检查：
+        1. bridge -> NapCat action API
+        2. bridge -> Hermes API Server
+        """
+        napcat_ok, napcat_msg = await self.onebot.ping()
+        hermes_ok, hermes_msg = await self.hermes.ping()
+
+        if napcat_ok and hermes_ok:
+            title = "✅ 完全连通"
+        else:
+            title = "⚠️ 部分连通"
+
+        lines = [
+            title,
+            "",
+            "Bridge: ✅ OK - 已收到 QQ 消息",
+            f"NapCat: {'✅ OK' if napcat_ok else '❌ FAIL'} - {napcat_msg}",
+            f"Hermes: {'✅ OK' if hermes_ok else '❌ FAIL'} - {hermes_msg}",
+            "",
+            f"Hermes 地址：{self.config.hermes_base_url}",
+        ]
+
+        if not hermes_ok:
+            lines.extend(
+                [
+                    "",
+                    "Hermes 检查建议：",
+                    "1. 确认 Hermes gateway 是否启动",
+                    "2. 确认当前 profile 是否存在",
+                    "3. 检查 HERMES_PORT 是否正确",
+                    "4. 检查 HERMES_API_KEY 是否匹配 API_SERVER_KEY",
+                    "5. 检查端口是否被其他进程占用",
+                ]
+            )
+
+        if not napcat_ok:
+            lines.extend(
+                [
+                    "",
+                    "NapCat 检查建议：",
+                    "1. 确认 NapCat OneBot WebSocket 已开启",
+                    "2. 检查 ONEBOT_ACCESS_TOKEN 是否正确",
+                    "3. 检查 NapCat 是否仍然登录 QQ",
+                    "4. 检查 OneBot 是否允许 action 调用",
+                ]
+            )
+
+        await self.onebot.send_reply(event, "\n".join(lines))
+
+
     async def _send_help(self, event: dict[str, Any]) -> None:
         """发送帮助信息。"""
         current = self.profile_manager.get_current_profile()
@@ -152,7 +209,7 @@ class MessageRouter:
         text = "\n".join(
             [
                 f"{self.config.bot_name} 可用命令：",
-                "/ping - 连通性测试",
+                "/ping - 分层连通性测试：Bridge / NapCat / Hermes",
                 "/help - 查看帮助",
                 "/status - 查看 bridge 和 Hermes 状态",
                 "/new - 为当前 profile 开启新会话，仅管理员可用",
