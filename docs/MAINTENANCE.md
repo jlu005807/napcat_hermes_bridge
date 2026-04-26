@@ -137,3 +137,21 @@ bridge 应该自动进入重连循环。
 5. 增加测试用例
 6. 优化异常信息
 ```
+
+
+## 8. 本轮稳定性修复记录
+
+0.4.2 主要修复：
+
+```text
+1. Ctrl+C / SIGTERM 可立即退出
+2. profile 切换失败自动回滚
+3. Hermes ready 检查严格区分 200 和 401/403
+4. OneBot pending future 不再泄露
+5. OneBot handler task 可统一取消
+6. 媒体下载改为流式下载
+7. 下载失败或校验失败会删除临时文件
+8. 上传文件名加入短 UUID 防覆盖
+9. 命令消息优先处理，避免无意义保存媒体
+10. .gitignore 正确保留嵌套 .gitkeep
+```

@@ -76,22 +76,24 @@ class MessageRouter:
         raw_message = event.get("message")
         text = extract_text(raw_message, bot_qq)
 
-        # 收集用户上传的图片/文件。即使没有文字，只有图片/文件，也允许触发。
+        # 群聊必须满足触发规则：@机器人 / 关键词 / 关闭 require_mention。
+        # 先做触发判断，避免未触发的群消息导致媒体下载。
+        if message_type == "group" and not self._triggered(event, text, bot_qq):
+            return
+
+        # 命令优先处理，不进入 Hermes，也不下载媒体。
+        # 例如：/ping + 图片，只执行 /ping，避免无意义保存图片。
+        if is_command(text):
+            handled = await self._handle_command(event, text, user_id)
+            if handled:
+                return
+
+        # 普通消息才收集用户上传的图片/文件。
         media_items = await self.media_manager.collect_from_event(event)
         media_prompt = self.media_manager.build_media_prompt(media_items)
 
         if not text and not media_items:
             return
-
-        # 群聊必须满足触发规则：@机器人 / 关键词 / 关闭 require_mention
-        if message_type == "group" and not self._triggered(event, text, bot_qq):
-            return
-
-        # 命令优先处理，不进入 Hermes
-        if is_command(text):
-            handled = await self._handle_command(event, text, user_id)
-            if handled:
-                return
 
         await self._ask_hermes(event, text, media_prompt)
 

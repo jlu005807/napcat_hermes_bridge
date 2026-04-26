@@ -8,9 +8,9 @@ napcat_hermes_bridge 程序入口。
 4. 连接 NapCat / OneBot WebSocket。
 5. 持续监听 QQ 消息并转发给 Hermes。
 
-稳定性说明：
-run_once 内部任何阶段失败，都要清理已经启动的资源。
-例如 Hermes 启动成功后，OneBot 连接失败，也应该停止 Hermes 子进程。
+稳定性修复：
+- Ctrl+C / SIGTERM 会立即取消 run_once task。
+- run_once 内部任何阶段失败，都会清理已经启动的资源。
 """
 
 from __future__ import annotations
@@ -77,32 +77,35 @@ async def run_once() -> None:
         await onebot.listen(router.handle)
 
     finally:
-        # 释放顺序：
-        # 1. 先断开 OneBot，停止接收新消息；
-        # 2. 停止健康检查服务，释放端口；
-        # 3. 停止热重载任务；
-        # 4. 停止 Hermes 子进程。
+        # 释放顺序：OneBot -> HealthServer -> ConfigReloader -> Hermes
         if onebot:
             await onebot.close()
-
         if health_server:
             await health_server.stop()
-
         if config_reloader:
             await config_reloader.stop()
-
         if profile_manager:
             await profile_manager.stop()
 
 
+async def _cancel_and_wait(task: asyncio.Task) -> None:
+    """取消任务并等待其完成清理。"""
+    if task.done():
+        return
+    task.cancel()
+    try:
+        await task
+    except asyncio.CancelledError:
+        pass
+
+
 async def main() -> None:
-    """主循环：自动重连。"""
+    """主循环：自动重连，并支持快速退出。"""
     stop_event = asyncio.Event()
 
     def _request_stop() -> None:
         stop_event.set()
 
-    # 支持 Ctrl+C / systemd 停止信号
     loop = asyncio.get_running_loop()
     try:
         loop.add_signal_handler(signal.SIGINT, _request_stop)
@@ -112,11 +115,28 @@ async def main() -> None:
         pass
 
     while not stop_event.is_set():
+        run_task = asyncio.create_task(run_once())
+        stop_task = asyncio.create_task(stop_event.wait())
+
+        done, _ = await asyncio.wait(
+            {run_task, stop_task},
+            return_when=asyncio.FIRST_COMPLETED,
+        )
+
+        if stop_task in done:
+            await _cancel_and_wait(run_task)
+            break
+
+        stop_task.cancel()
+        await asyncio.gather(stop_task, return_exceptions=True)
+
         try:
-            await run_once()
+            await run_task
         except asyncio.CancelledError:
             raise
         except Exception as exc:
+            if stop_event.is_set():
+                break
             print(f"[Bridge] disconnected or crashed: {exc}")
             print("[Bridge] reconnecting in 5 seconds...")
             try:

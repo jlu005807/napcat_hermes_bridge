@@ -33,6 +33,10 @@ RESTART_SUGGESTED_FIELDS = {
     "hermes_base_url",
     "hermes_api_key",
     "manage_hermes_process",
+    "health_host",
+    "health_port",
+    "health_server_enabled",
+    "env_file",
 }
 
 

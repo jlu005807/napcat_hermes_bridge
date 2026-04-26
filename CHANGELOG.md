@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.4.2-stability-fixes
+
+本版本不新增用户侧功能，修复全局检查中发现的稳定性问题。
+
+### 修正
+
+- Ctrl+C / SIGTERM 现在会立即取消运行任务并清理资源。
+- Hermes profile 启动失败时会清理残留子进程。
+- `/profile use` 切换失败时会尝试回滚到旧 profile。
+- `/v1/models` 返回 401/403 时不再被误判为 ready，而是明确提示 API Key 问题。
+- OneBot `call_api()` 在 `send_str()` 失败时也会清理 pending future。
+- OneBot 消息 handler task 现在会被集中管理，退出时统一取消。
+- 用户上传文件下载改为流式下载，避免大文件一次性进入内存。
+- 上传文件超过大小限制时会立即中断并删除临时文件。
+- 用户上传文件名加入短 UUID，避免同秒同名覆盖。
+- `<think>...</think>` 清理逻辑更安全，不再误删前置正文。
+- 命令消息会优先处理，不再先下载无关媒体。
+- `.gitignore` 修正嵌套 `.gitkeep` 跟踪规则。
+- `.env` 热重载提醒字段补充 health/env 相关配置。
+
+
 ## 0.4.1-stability-docs
 
 本版本不新增用户侧功能，主要是工程化、稳定性和文档优化。
