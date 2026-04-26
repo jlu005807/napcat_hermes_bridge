@@ -67,10 +67,18 @@ class HermesProfileManager:
 
     def get_model_name(self) -> str:
         """
-        Hermes API Server 的 model 字段通常传 profile 名即可。
+        获取 /v1/responses 请求体里的 model 名。
 
-        真实底层模型由该 profile 的 config.yaml 决定。
+        - 默认 agent 通常使用 hermes-agent
+        - 具名 profile 通常使用 profile 名
+
+        注意：
+        真实底层模型仍然由当前 Hermes profile 的 config.yaml 决定。
+        这里的 model 字段主要用于匹配 Hermes API Server 暴露出的模型名。
         """
+        if self._is_default_profile(self.current_profile):
+            return self.config.default_profile_model
+
         return self.current_profile
 
     def get_conversation_name(self) -> str:
@@ -88,6 +96,37 @@ class HermesProfileManager:
             managed=self.config.manage_hermes_process,
             process_running=running,
         )
+
+    def _is_default_profile(self, profile: str) -> bool:
+        """
+        判断是否为 Hermes 默认 agent。
+
+        约定：
+        - default
+        - default-agent
+        - default_agent
+
+        这些名字都表示“不使用 -p 参数”，直接启动：
+        hermes gateway
+        """
+        return profile.strip().lower() in {"default", "default-agent", "default_agent"}
+
+    def _build_gateway_command(self, profile: str) -> list[str]:
+        """
+        构造 Hermes gateway 启动命令。
+
+        默认 agent：
+            hermes gateway
+
+        具名 profile：
+            hermes -p coder gateway
+        """
+        base_cmd = shlex.split(self.config.hermes_cmd)
+
+        if self._is_default_profile(profile):
+            return base_cmd + ["gateway"]
+
+        return base_cmd + ["-p", profile, "gateway"]
 
     async def start(self, profile: str) -> None:
         """启动指定 Hermes profile 的 gateway。"""
@@ -112,7 +151,7 @@ class HermesProfileManager:
         env["API_SERVER_PORT"] = str(self.config.hermes_port)
         env["API_SERVER_KEY"] = self.config.hermes_api_key
 
-        cmd = shlex.split(self.config.hermes_cmd) + ["-p", profile, "gateway"]
+        cmd = self._build_gateway_command(profile)
 
         print(f"[HermesProfile] starting profile: {profile}")
         print(f"[HermesProfile] command: {' '.join(cmd)}")

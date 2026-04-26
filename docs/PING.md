@@ -33,7 +33,7 @@ GET /v1/models
 
 Bridge: ✅ OK - 已收到 QQ 消息
 NapCat: ✅ OK - OneBot action 可用，登录 QQ：123456789
-Hermes: ✅ OK - profile=qqbot，conversation=qq-main-qqbot-v0
+Hermes: ✅ OK - profile=default，conversation=qq-main-default-v0
 ```
 
 ### Hermes 不可用
@@ -53,5 +53,5 @@ Hermes: ❌ FAIL - 连接失败：...
 
 Bridge: ✅ OK - 已收到 QQ 消息
 NapCat: ❌ FAIL - OneBot action 调用失败：...
-Hermes: ✅ OK - profile=qqbot，conversation=qq-main-qqbot-v0
+Hermes: ✅ OK - profile=default，conversation=qq-main-default-v0
 ```

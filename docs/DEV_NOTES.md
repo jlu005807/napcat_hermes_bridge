@@ -31,3 +31,36 @@ qq-main-<profile>-user-<user_id>
 
 因为每个 profile 对应不同 Hermes Home、配置、SOUL.md、skills、memories。
 如果不同时启动多个 gateway，那么最简单可靠的做法就是固定端口、重启进程。
+
+
+## 4. default profile 约定
+
+Hermes 默认 agent 不需要 `-p` 参数：
+
+```bash
+hermes gateway
+```
+
+因此本项目把 `default` 作为特殊 profile 名：
+
+```env
+DEFAULT_PROFILE=default
+```
+
+当 current_profile 是 `default`、`default-agent` 或 `default_agent` 时，启动命令是：
+
+```bash
+hermes gateway
+```
+
+当 current_profile 是 `coder` 时，启动命令才是：
+
+```bash
+hermes -p coder gateway
+```
+
+默认 agent 的请求模型名由 `.env` 中的 `DEFAULT_PROFILE_MODEL` 控制，默认值是：
+
+```env
+DEFAULT_PROFILE_MODEL=hermes-agent
+```

@@ -41,11 +41,11 @@ QQ 回复
 ```text
 启动 bridge
   ↓
-自动执行 hermes -p qqbot gateway
+自动执行 hermes gateway，也就是连接 Hermes 默认 agent
   ↓
 QQ 中发送 /profile use coder
   ↓
-停止 qqbot gateway
+停止默认 agent gateway
   ↓
 启动 hermes -p coder gateway
 ```
@@ -113,12 +113,61 @@ pip install -r requirements.txt
 
 ---
 
-## 4. 准备 Hermes profile
 
-假设你有这些 Hermes profile：
+## 3.1 Hermes 默认 agent 与具名 profile
+
+Hermes 本身有一个默认 agent，也就是不加 `-p` 时启动的配置：
+
+```bash
+hermes gateway
+```
+
+本项目中约定：
+
+```env
+DEFAULT_PROFILE=default
+```
+
+表示连接 Hermes 默认 agent。
+
+当当前 profile 是 `default` 时，bridge 会启动：
+
+```bash
+hermes gateway
+```
+
+不会启动：
+
+```bash
+hermes -p default gateway
+```
+
+而当切换到具名 profile，例如 `coder` 时，bridge 才会启动：
+
+```bash
+hermes -p coder gateway
+```
+
+因此：
 
 ```text
-qqbot
+default = Hermes 默认 agent
+coder / study / research = Hermes 具名 profile
+```
+
+如果你的 Hermes 默认 agent 在 API 中暴露的模型名不是 `hermes-agent`，可以修改：
+
+```env
+DEFAULT_PROFILE_MODEL=hermes-agent
+```
+
+
+## 4. 准备 Hermes profile
+
+假设你使用 Hermes 默认 agent，并额外准备这些具名 profile：
+
+```text
+default    # Hermes 默认 agent，不需要 hermes profile create default
 coder
 study
 research
@@ -138,7 +187,7 @@ sessions/
 示例：
 
 ```bash
-hermes profile create qqbot
+# default 是 Hermes 默认 agent，不需要创建
 hermes profile create coder
 hermes profile create study
 hermes profile create research
@@ -147,7 +196,10 @@ hermes profile create research
 编辑不同 profile 的人设：
 
 ```bash
-nano ~/.hermes/profiles/qqbot/SOUL.md
+# 默认 agent 的 SOUL.md 通常在 Hermes 默认 home 下
+nano ~/.hermes/SOUL.md
+
+# 具名 profile 的 SOUL.md 在 profiles 目录下
 nano ~/.hermes/profiles/coder/SOUL.md
 nano ~/.hermes/profiles/study/SOUL.md
 ```
@@ -155,7 +207,10 @@ nano ~/.hermes/profiles/study/SOUL.md
 编辑不同 profile 的模型配置：
 
 ```bash
-nano ~/.hermes/profiles/qqbot/config.yaml
+# 默认 agent 的配置
+nano ~/.hermes/config.yaml
+
+# 具名 profile 的配置
 nano ~/.hermes/profiles/coder/config.yaml
 ```
 
@@ -219,8 +274,8 @@ HERMES_BASE_URL=http://127.0.0.1:8643/v1
 HERMES_API_KEY=change-me-local-dev
 MANAGE_HERMES_PROCESS=true
 
-DEFAULT_PROFILE=qqbot
-ALLOWED_PROFILES=qqbot,coder,study,research
+DEFAULT_PROFILE=default
+ALLOWED_PROFILES=default,qqbot,coder,study,research
 
 BOT_QQ=你的机器人QQ号
 ADMINS=你的QQ号
@@ -254,8 +309,8 @@ python main.py
 启动成功后，你应该看到类似日志：
 
 ```text
-[HermesProfile] starting profile: qqbot
-[HermesProfile] profile ready: qqbot
+[HermesProfile] starting profile: default
+[HermesProfile] profile ready: default
 [Health] http://127.0.0.1:8303/health
 [OneBot] connected: ws://127.0.0.1:3001
 ```
@@ -285,7 +340,7 @@ curl http://127.0.0.1:8303/health
 
 Bridge: ✅ OK - 已收到 QQ 消息
 NapCat: ✅ OK - OneBot action 可用，登录 QQ：123456789
-Hermes: ✅ OK - profile=qqbot，conversation=qq-main-qqbot-v0
+Hermes: ✅ OK - profile=default，conversation=qq-main-default-v0
 
 Hermes 地址：http://127.0.0.1:8643/v1
 ```
@@ -364,7 +419,7 @@ bridge -> Hermes API Server
 
 Bridge: ✅ OK - 已收到 QQ 消息
 NapCat: ✅ OK - OneBot action 可用，登录 QQ：123456789
-Hermes: ✅ OK - profile=qqbot，conversation=qq-main-qqbot-v0
+Hermes: ✅ OK - profile=default，conversation=qq-main-default-v0
 ```
 
 表示：
@@ -416,7 +471,7 @@ bridge -> Hermes
 
 Bridge: ✅ OK - 已收到 QQ 消息
 NapCat: ❌ FAIL - OneBot action 调用失败：...
-Hermes: ✅ OK - profile=qqbot，conversation=qq-main-qqbot-v0
+Hermes: ✅ OK - profile=default，conversation=qq-main-default-v0
 ```
 
 表示 bridge 能收到消息，但主动调用 NapCat action 出错。  
@@ -470,7 +525,7 @@ REQUIRE_MENTION=false
 假设当前是：
 
 ```text
-qqbot
+default
 ```
 
 QQ 里发送：
@@ -482,7 +537,7 @@ QQ 里发送：
 bridge 内部执行：
 
 ```text
-1. 停止 hermes -p qqbot gateway
+1. 停止 hermes gateway，也就是默认 agent
 2. 启动 hermes -p coder gateway
 3. 等待 http://127.0.0.1:8643/v1/models 就绪
 4. 后续 QQ 消息都进入 coder profile
@@ -491,7 +546,7 @@ bridge 内部执行：
 不同 profile 的会话名不同：
 
 ```text
-qq-main-qqbot-v0
+qq-main-default-v0
 qq-main-coder-v0
 qq-main-study-v0
 ```

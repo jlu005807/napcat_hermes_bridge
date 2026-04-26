@@ -51,6 +51,7 @@ class Config:
 
     # Hermes profile
     default_profile: str
+    default_profile_model: str
     allowed_profiles: set[str]
     conversation_prefix: str
 
@@ -91,7 +92,7 @@ def load_config() -> Config:
 
     base_url_default = f"http://{hermes_host}:{hermes_port}/v1"
 
-    default_profile = os.getenv("DEFAULT_PROFILE", "qqbot").strip()
+    default_profile = os.getenv("DEFAULT_PROFILE", "default").strip()
     allowed_profiles = split_set(os.getenv("ALLOWED_PROFILES", default_profile))
 
     # 保证默认 profile 一定在允许列表中
@@ -110,6 +111,7 @@ def load_config() -> Config:
         hermes_startup_timeout=int(os.getenv("HERMES_STARTUP_TIMEOUT", "30")),
 
         default_profile=default_profile,
+        default_profile_model=os.getenv("DEFAULT_PROFILE_MODEL", "hermes-agent").strip(),
         allowed_profiles=allowed_profiles,
         conversation_prefix=os.getenv("HERMES_CONVERSATION_PREFIX", "qq-main").strip(),
 
