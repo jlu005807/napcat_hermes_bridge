@@ -380,44 +380,61 @@ class MessageRouter:
         """处理 /model 命令。
 
         /model
-            查看当前 profile 的当前模型和可用模型
+            从 Hermes /v1/models 获取可用模型，显示当前模型和可选列表
 
         /model <model>
-            切换当前 profile 的活动模型
+            用 Hermes /v1/models 验证模型名，通过后切换当前 profile 的模型
         """
         profile = self.profile_manager.get_current_profile()
+        active_model = self.profile_manager.get_active_model(profile)
 
         if not args or args[0].lower() in {"list", "ls", "help"}:
-            configured = self.profile_manager.get_configured_model_options(profile)
-            options = self.profile_manager.get_model_options(profile)
-            active = self.profile_manager.get_active_model(profile)
-
+            # ---- 查看模型列表 ----
             lines = [
                 f"当前 profile：{profile}",
-                f"当前 Model：{active}",
+                f"当前 Model：{active_model}",
                 "",
-                "可切换 Model：",
             ]
 
-            if options:
-                lines.extend(f"- {item}" for item in options)
-            else:
-                lines.append("- 未配置；可在 .env 中设置 MODEL_OPTIONS_<PROFILE>")
-
-            if not configured:
-                try:
-                    remote_models = await self.hermes.list_models()
-                    if remote_models:
-                        lines.extend(["", "Hermes /v1/models 返回："])
-                        lines.extend(f"- {item}" for item in remote_models)
-                except Exception as exc:
-                    lines.extend(["", f"读取 Hermes /v1/models 失败：{exc}"])
+            try:
+                remote_models = await self.hermes.list_models()
+                if remote_models:
+                    lines.append("Hermes /v1/models 可用模型：")
+                    lines.extend(f"- {item}" for item in remote_models)
+                else:
+                    lines.append("Hermes /v1/models 返回空列表")
+            except Exception as exc:
+                lines.append(f"读取 Hermes /v1/models 失败：{exc}")
 
             lines.extend(["", format_model_help()])
             await self.onebot.send_reply(event, "\n".join(lines))
             return
 
+        # ---- 切换模型 ----
+        if not self.config.model_switch_enabled:
+            await self.onebot.send_reply(
+                event, "当前 MODEL_SWITCH_ENABLED=false，模型切换已禁用。"
+            )
+            return
+
         model = args[0].strip()
+
+        # 用 Hermes /v1/models 验证模型是否存在
+        try:
+            remote_models = await self.hermes.list_models()
+        except Exception as exc:
+            await self.onebot.send_reply(
+                event, f"无法连接 Hermes 验证模型：{exc}"
+            )
+            return
+
+        if remote_models and model not in remote_models:
+            await self.onebot.send_reply(
+                event,
+                f"模型 {model} 不在 Hermes 可用列表中。\n"
+                f"可用模型：{', '.join(remote_models)}"
+            )
+            return
 
         try:
             result = await self.profile_manager.switch_model(model)
