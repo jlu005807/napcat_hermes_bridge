@@ -11,6 +11,7 @@
 from __future__ import annotations
 
 import os
+import re
 from dataclasses import dataclass, fields
 from typing import Any
 
@@ -33,6 +34,45 @@ def split_set(value: str | None) -> set[str]:
         for item in str(value).replace("，", ",").split(",")
         if item.strip()
     }
+
+
+def split_list(value: str | None) -> list[str]:
+    """把逗号分隔的环境变量转换为 list，保留顺序并去重。"""
+    if not value:
+        return []
+
+    result: list[str] = []
+    seen: set[str] = set()
+
+    for item in str(value).replace("，", ",").split(","):
+        item = item.strip()
+        if item and item not in seen:
+            result.append(item)
+            seen.add(item)
+
+    return result
+
+
+def env_key_for_profile(prefix: str, profile: str) -> str:
+    """根据 profile 名生成环境变量名，例如 senpai -> MODEL_OPTIONS_SENPAI。"""
+    normalized = re.sub(r"[^A-Za-z0-9]+", "_", profile).strip("_").upper()
+    return f"{prefix}_{normalized}"
+
+
+def parse_model_options(get_value, profiles: set[str], default_profile: str, default_model: str) -> dict[str, list[str]]:
+    """读取每个 profile 可切换的模型列表。"""
+    options: dict[str, list[str]] = {}
+
+    for profile in sorted(profiles):
+        key = env_key_for_profile("MODEL_OPTIONS", profile)
+        values = split_list(get_value(key, ""))
+
+        if not values and profile == default_profile:
+            values = [default_model]
+
+        options[profile] = values
+
+    return options
 
 
 @dataclass
@@ -67,6 +107,10 @@ class Config:
     default_profile_model: str
     allowed_profiles: set[str]
     conversation_prefix: str
+
+    # 模型切换
+    model_switch_enabled: bool
+    model_options: dict[str, list[str]]
 
     # QQ bot
     bot_qq: str
@@ -152,6 +196,15 @@ def load_config(env_path: str | None = None) -> Config:
     # 保证默认 profile 一定在允许列表中
     allowed_profiles.add(default_profile)
 
+    default_profile_model = get("DEFAULT_PROFILE_MODEL", "hermes-agent")
+    model_switch_enabled = str_to_bool(get("MODEL_SWITCH_ENABLED", "true"), True)
+    model_options = parse_model_options(
+        get_value=get,
+        profiles=allowed_profiles,
+        default_profile=default_profile,
+        default_model=default_profile_model,
+    )
+
     return Config(
         env_file=get("ENV_FILE", selected_env_file),
         env_reload_enabled=str_to_bool(get("ENV_RELOAD_ENABLED", "true"), True),
@@ -169,9 +222,12 @@ def load_config(env_path: str | None = None) -> Config:
         hermes_startup_timeout=int(get("HERMES_STARTUP_TIMEOUT", "30")),
 
         default_profile=default_profile,
-        default_profile_model=get("DEFAULT_PROFILE_MODEL", "hermes-agent"),
+        default_profile_model=default_profile_model,
         allowed_profiles=allowed_profiles,
         conversation_prefix=get("HERMES_CONVERSATION_PREFIX", "qq-main"),
+
+        model_switch_enabled=model_switch_enabled,
+        model_options=model_options,
 
         bot_qq=get("BOT_QQ", ""),
         bot_name=get("BOT_NAME", "HermesQQ"),
@@ -254,6 +310,8 @@ def public_config_snapshot(config: Config) -> dict[str, Any]:
         "manage_hermes_process": config.manage_hermes_process,
         "default_profile": config.default_profile,
         "allowed_profiles": sorted(config.allowed_profiles),
+        "model_switch_enabled": config.model_switch_enabled,
+        "model_options": config.model_options,
         "bot_name": config.bot_name,
         "bot_qq": config.bot_qq,
         "require_mention": config.require_mention,

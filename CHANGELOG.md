@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.0-model-command
+
+新增 `/model` 命令，支持在当前 Hermes profile 内切换请求模型。
+
+### 新增
+
+- `/model`：查看当前 profile 的当前模型和可切换模型列表。
+- `/model list`：同 `/model`。
+- `/model <模型名>`：切换当前 profile 的活动模型，仅管理员可用。
+- 模型选择会保存到 `data/state.json`。
+- 每个 profile 支持独立模型列表：`MODEL_OPTIONS_<PROFILE>`。
+
+### 说明
+
+`/model` 切换的是发送给 Hermes `/v1/responses` 的 `model` 字段。实际是否能改变底层 LLM，取决于 Hermes 当前 profile/API 是否支持该 model。
+
+
 ## 0.4.6-final-check
 
 最后检查与规范维护版本，不新增功能。

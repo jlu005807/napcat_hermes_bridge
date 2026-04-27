@@ -59,6 +59,30 @@ class HermesClient:
             return False, f"连接失败：{exc}"
 
 
+    async def list_models(self) -> list[str]:
+        """从 Hermes /v1/models 读取服务端暴露的模型列表。"""
+        url = f"{self.config.hermes_base_url}/models"
+        headers = {"Authorization": f"Bearer {self.config.hermes_api_key}"}
+
+        async with httpx.AsyncClient(timeout=10) as client:
+            resp = await client.get(url, headers=headers)
+
+        if resp.status_code >= 400:
+            raise RuntimeError(f"Hermes HTTP {resp.status_code}: {resp.text}")
+
+        data = resp.json()
+        items = data.get("data", [])
+        result: list[str] = []
+
+        if isinstance(items, list):
+            for item in items:
+                if isinstance(item, dict) and item.get("id"):
+                    result.append(str(item["id"]))
+                elif isinstance(item, str):
+                    result.append(item)
+
+        return result
+
     async def ask(self, prompt: str) -> str:
         """向当前 Hermes profile 发送问题。"""
         url = f"{self.config.hermes_base_url}/responses"

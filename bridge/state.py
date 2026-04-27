@@ -20,6 +20,7 @@ class StateStore:
         self.data: dict = {
             "current_profile": None,
             "conversation_versions": {},
+            "active_models": {},
         }
 
     async def load(self) -> None:
@@ -37,6 +38,7 @@ class StateStore:
             self.data = {
                 "current_profile": None,
                 "conversation_versions": {},
+                "active_models": {},
             }
             await self.save()
 
@@ -74,3 +76,22 @@ class StateStore:
         versions[profile] = new_version
         await self.save()
         return new_version
+
+
+    def get_active_model(self, profile: str) -> str | None:
+        """获取某个 profile 当前选中的模型。"""
+        models = self.data.setdefault("active_models", {})
+        value = models.get(profile)
+        return str(value) if value else None
+
+    async def set_active_model(self, profile: str, model: str) -> None:
+        """设置某个 profile 当前选中的模型。"""
+        models = self.data.setdefault("active_models", {})
+        models[profile] = model
+        await self.save()
+
+    async def clear_active_model(self, profile: str) -> None:
+        """清除某个 profile 当前选中的模型。"""
+        models = self.data.setdefault("active_models", {})
+        models.pop(profile, None)
+        await self.save()

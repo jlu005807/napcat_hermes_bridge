@@ -171,6 +171,10 @@ class MessageRouter:
             await self._handle_reloadenv(event, user_id)
             return True
 
+        if cmd == "model":
+            await self._handle_model_command(event, args, user_id)
+            return True
+
         return False
 
     async def _handle_ping(self, event: dict[str, Any]) -> None:
@@ -277,6 +281,8 @@ class MessageRouter:
                 "/profile list - 查看可切换 profile",
                 "/profile use <name> - 切换 Hermes profile，仅管理员可用",
                 "/profile restart - 重启当前 Hermes profile，仅管理员可用",
+                "/model - 查看当前 profile 可用模型",
+                "/model <模型名> - 切换当前 profile 的模型，仅管理员可用",
                 "/reloadenv - 手动重载 .env，仅管理员可用",
                 "",
                 f"当前 profile：{current}",
@@ -297,6 +303,7 @@ class MessageRouter:
                 "当前状态：",
                 f"- profile：{status.current_profile}",
                 f"- conversation：{conversation}",
+                f"- model：{self.profile_manager.get_model_name()}",
                 f"- managed：{status.managed}",
                 f"- hermes_process_running：{status.process_running}",
                 f"- hermes_base_url：{self.config.hermes_base_url}",
@@ -323,6 +330,61 @@ class MessageRouter:
 
         result = await self.profile_manager.new_conversation()
         await self.onebot.send_reply(event, result)
+
+    async def _handle_model_command(
+        self,
+        event: dict[str, Any],
+        args: list[str],
+        user_id: str,
+    ) -> None:
+        """处理 /model 命令。"""
+        profile = self.profile_manager.get_current_profile()
+
+        if not args or args[0].lower() in {"list", "ls"}:
+            configured = self.profile_manager.get_configured_model_options(profile)
+            options = self.profile_manager.get_model_options(profile)
+            active = self.profile_manager.get_active_model(profile)
+
+            lines = [
+                f"当前 profile：{profile}",
+                f"当前模型：{active}",
+                "",
+                "可切换模型：",
+            ]
+            lines.extend(f"- {item}" for item in options)
+
+            if not configured:
+                try:
+                    remote_models = await self.hermes.list_models()
+                    if remote_models:
+                        lines.extend(["", "Hermes /v1/models 返回："])
+                        lines.extend(f"- {item}" for item in remote_models)
+                except Exception as exc:
+                    lines.extend(["", f"读取 Hermes /v1/models 失败：{exc}"])
+
+            lines.extend(
+                [
+                    "",
+                    "切换用法：/model <模型名>",
+                    "模型列表来自 .env 中的 MODEL_OPTIONS_<PROFILE>。",
+                ]
+            )
+
+            await self.onebot.send_reply(event, "\n".join(lines))
+            return
+
+        if not self._is_admin(user_id):
+            await self.onebot.send_reply(event, "只有管理员可以切换模型。")
+            return
+
+        model = args[0].strip()
+
+        try:
+            result = await self.profile_manager.switch_model(model)
+            await self.onebot.send_reply(event, result)
+        except Exception as exc:
+            await self.onebot.send_reply(event, f"切换模型失败：{exc}")
+
 
     async def _handle_profile_command(
         self,

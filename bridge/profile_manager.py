@@ -77,8 +77,18 @@ class HermesProfileManager:
 
     def get_model_name(self) -> str:
         """获取 /v1/responses 请求体里的 model 名。"""
+        active_model = self.state.get_active_model(self.current_profile)
+        options = self.get_model_options(self.current_profile)
+
+        if active_model and active_model in options:
+            return active_model
+
+        if options:
+            return options[0]
+
         if self._is_default_profile(self.current_profile):
             return self.config.default_profile_model
+
         return self.current_profile
 
     def get_conversation_name(self) -> str:
@@ -96,6 +106,57 @@ class HermesProfileManager:
             managed=self.config.manage_hermes_process,
             process_running=running,
         )
+
+    def get_configured_model_options(self, profile: str | None = None) -> list[str]:
+        """获取 .env 中显式配置的 profile 模型列表。"""
+        target = profile or self.current_profile
+        return list(self.config.model_options.get(target, []))
+
+    def get_model_options(self, profile: str | None = None) -> list[str]:
+        """获取某个 profile 可切换的模型列表。"""
+        target = profile or self.current_profile
+        options = self.get_configured_model_options(target)
+
+        if options:
+            return options
+
+        if self._is_default_profile(target):
+            return [self.config.default_profile_model]
+
+        return [target]
+
+    def get_active_model(self, profile: str | None = None) -> str:
+        """获取某个 profile 当前实际使用的模型。"""
+        target = profile or self.current_profile
+        active_model = self.state.get_active_model(target)
+        options = self.get_model_options(target)
+
+        if active_model and active_model in options:
+            return active_model
+
+        return options[0] if options else self.get_model_name()
+
+    async def switch_model(self, model: str) -> str:
+        """切换当前 profile 的活动模型。"""
+        if not self.config.model_switch_enabled:
+            return "当前 MODEL_SWITCH_ENABLED=false，模型切换已禁用。"
+
+        model = model.strip()
+        if not model:
+            return "模型名不能为空。"
+
+        profile = self.current_profile
+        options = self.get_model_options(profile)
+
+        if model not in options:
+            return (
+                f"模型不允许：{model}\n"
+                f"当前 profile：{profile}\n"
+                f"可用模型：{', '.join(options)}"
+            )
+
+        await self.state.set_active_model(profile, model)
+        return f"已切换当前 profile={profile} 的模型为：{model}"
 
     async def on_config_reloaded(self, changed_fields: list[str]) -> list[str]:
         """热重载后的提示，不自动重启 Hermes。"""
