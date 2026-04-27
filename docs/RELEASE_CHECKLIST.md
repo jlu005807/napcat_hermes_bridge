@@ -46,3 +46,14 @@
 [ ] 重连后健康检查端口没有被占用
 [ ] Hermes 启动失败时不会残留子进程
 ```
+
+
+## 5. Model 与 Status 回归
+
+```text
+[ ] /model 可显示当前 Model 和可用选项
+[ ] /model <模型名> 可由管理员切换
+[ ] 非管理员发送 /model 会被当作普通对话
+[ ] /status 只返回精简状态
+[ ] /status 显示 profile、model、conversation
+```

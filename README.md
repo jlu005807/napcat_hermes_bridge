@@ -57,6 +57,45 @@ CHANGELOG.md                      # 版本变更记录
 ---
 
 
+
+## 最终版说明
+
+当前最终版重点面向：
+
+```text
+NapCat 在 WSL
+Hermes 在 WSL
+napcat_hermes_bridge 在 WSL
+```
+
+核心能力：
+
+```text
+1. QQ 文本消息接入 Hermes
+2. Hermes default agent 与具名 profile 切换
+3. /model 在当前 profile 内切换 Model
+4. /status 查看精简系统状态
+5. /ping 做 Bridge / NapCat / Hermes 分层连通检查
+6. 用户上传图片/文件保存到 data/media/incoming
+7. Hermes 通过 [[send_image:path]] / [[send_file:path]] 返回 artifact
+8. OneBot 断线重连不会重启 Hermes gateway
+9. 切换 profile 时使用 gateway stop + gateway run --replace
+```
+
+推荐 `.env` 核心配置：
+
+```env
+ONEBOT_WS_URL=ws://127.0.0.1:3001
+
+HERMES_HOST=127.0.0.1
+HERMES_PORT=8643
+HERMES_BASE_URL=http://127.0.0.1:8643/v1
+
+BOT_QQ=1789598645
+ADMINS=1289406660
+```
+
+
 ## 当前版本边界
 
 当前版本重点是一个稳定、安全、易理解的 QQ 到 Hermes 桥接层。
@@ -991,7 +1030,6 @@ ARTIFACT_DIR 外的绝对路径
 是否能真正理解图片，取决于当前 Hermes profile 是否有视觉模型或读取本地文件的工具能力。
 
 
-
 ## `/status` 状态说明
 
 新版 `/status` 只返回精简状态摘要：
@@ -1015,4 +1053,50 @@ ARTIFACT_DIR 外的绝对路径
 
 ```text
 docs/STATUS_COMMAND.md
+```
+
+
+## 最终回归测试清单
+
+建议按下面顺序测试：
+
+```text
+1. 启动 NapCat，确认 OneBot WebSocket 监听 127.0.0.1:3001
+2. 启动 bridge：python main.py
+3. QQ 私聊 /status
+4. QQ 私聊 /ping
+5. 普通聊天测试
+6. /profile list
+7. /profile use senpai
+8. /profile use default
+9. /model
+10. /model zai:glm-5
+11. /reloadenv
+12. 上传图片
+13. 上传文件
+14. [[send_file:test.txt]]
+15. [[send_image:test.png]]
+16. 停止 NapCat，确认 Hermes gateway 不重启
+17. 重启 NapCat，确认 /ping 恢复
+18. Ctrl+C 退出，确认 Hermes gateway 被 stop
+```
+
+重点观察日志中不应该在 OneBot 断开时反复出现：
+
+```text
+[HermesProfile] stopping profile: default
+[HermesProfile] starting profile: default
+```
+
+切换 profile 时应该看到类似：
+
+```text
+[HermesProfile] stop command: hermes gateway stop
+[HermesProfile] command: hermes -p senpai gateway run --replace
+[HermesProfile] profile ready: senpai
+```
+
+
+```text
+docs/FINAL_RELEASE.md           # 最终发布说明
 ```

@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.5.4-final-polish
+
+最终文档打磨和全局检查版本，不新增核心功能。
+
+### 改进
+
+- README 增加最终版说明。
+- README 增加最终回归测试清单。
+- 新增 `docs/FINAL_RELEASE.md`。
+- 补充 `docs/RELEASE_CHECKLIST.md` 中 `/model` 和 `/status` 回归项。
+- 全局检查 Python 语法、gateway 生命周期、/model、/status 和打包内容。
+
+
 ## 0.5.3-status-slim-final
 
 维护优化版本。
