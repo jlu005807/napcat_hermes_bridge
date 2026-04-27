@@ -100,26 +100,3 @@ OneBot 重连不重启 Hermes
 ```
 
 否则每次网络闪断都会导致 Hermes gateway 重启。
-
-
-## 6. 正常关闭也会延迟重连
-
-OneBot WebSocket 有两种断开方式：
-
-```text
-1. 异常断开：抛出异常
-2. 正常关闭：listen() 正常返回
-```
-
-两种情况都需要等待 5 秒再重连。
-
-否则如果 NapCat 处于不可用状态但连接被快速关闭，bridge 可能出现快速重连刷屏。
-
-最终版已经统一处理：
-
-```text
-OneBot 异常断开 -> 等 5 秒 -> 重连 OneBot
-OneBot 正常关闭 -> 等 5 秒 -> 重连 OneBot
-```
-
-两者都不会重启 Hermes gateway。
