@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.5.3-status-slim-final
+
+维护优化版本。
+
+### 改进
+
+- `/status` 改为精简状态摘要。
+- `/status` 只显示系统状态、profile、model、conversation、Hermes gateway 和 OneBot 连接。
+- 不再返回完整环境配置、权限配置、媒体目录和热重载详细配置。
+- 同步更新 README 和 `docs/STATUS_COMMAND.md`。
+
+
 ## 0.5.2-status-enhanced
 
 增强 `/status` 命令，不新增运行时核心功能。

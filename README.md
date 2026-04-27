@@ -994,27 +994,21 @@ ARTIFACT_DIR 外的绝对路径
 
 ## `/status` 状态说明
 
-新版 `/status` 会显示：
+新版 `/status` 只返回精简状态摘要：
 
 ```text
-1. 当前 profile
-2. 当前 model
-3. 当前 conversation
-4. Hermes gateway 是否运行
-5. OneBot / NapCat 是否连接
-6. bot_qq、管理员数量、白名单状态
-7. 群聊触发规则
-8. media_dir / artifact_dir
-9. .env 热重载状态
+1. 系统整体状态
+2. 当前 profile
+3. 当前 model
+4. 当前 conversation
+5. Hermes gateway 是否运行
+6. OneBot / NapCat 是否连接
 ```
 
-排查问题时建议先执行：
+如果要看分层连通性，请使用：
 
 ```text
 /ping
-/status
-/model
-/profile
 ```
 
 详细说明见：
