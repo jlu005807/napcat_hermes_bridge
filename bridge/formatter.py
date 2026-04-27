@@ -18,7 +18,7 @@ def clean_reply(text: str) -> str:
     text = str(text)
 
     # 去掉可能残留的 thinking 标签内容
-    text = re.sub(r"[\s\S]*?</think>", "", text, flags=re.IGNORECASE)
+    text = re.sub(r"<think>[\s\S]*?</think>", "", text, flags=re.IGNORECASE)
 
     # 去掉 Markdown 代码块围栏，保留代码内容本身
     text = re.sub(r"```[a-zA-Z0-9_-]*\n?", "", text)

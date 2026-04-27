@@ -1,5 +1,40 @@
 # Changelog
 
+## 0.4.4-final-wsl
+
+最终收敛版，针对“NapCat、Hermes、bridge 全部在 WSL 内运行”的场景做检查和小幅优化。
+
+### 修正
+
+- OneBot WebSocket 正常关闭时也会等待 5 秒再重连，避免快速重连循环。
+- OneBot 异常断开和正常关闭都不会重启 Hermes gateway。
+- 保持 Hermes gateway 与 OneBot WebSocket 生命周期解耦。
+- 补充 WSL 全部本地运行文档 `docs/WSL_ALL_IN_ONE.md`。
+- 更新 `docs/LIFECYCLE.md`，说明正常关闭与异常断开的重连行为。
+
+
+## 0.4.3-lifecycle-fix
+
+本版本修复用户反馈的“项目总是重置并重新开始网关”问题。
+
+### 修正
+
+- Hermes gateway 生命周期与 OneBot WebSocket 生命周期解耦。
+- NapCat / OneBot 断线重连时，不再停止或重启 Hermes gateway。
+- Hermes gateway 只会在以下情况启动/停止：
+  - bridge 启动；
+  - bridge 退出；
+  - /profile use；
+  - /profile restart。
+- OneBot 断线时只重建 OneBotClient 和 MessageRouter。
+- 保留上一轮稳定性修复：
+  - profile 切换失败回滚；
+  - 401/403 ready 检查；
+  - OneBot pending/task 清理；
+  - 媒体流式下载；
+  - .gitignore 嵌套 .gitkeep 修复。
+
+
 ## 0.4.2-stability-fixes
 
 本版本不新增用户侧功能，修复全局检查中发现的稳定性问题。

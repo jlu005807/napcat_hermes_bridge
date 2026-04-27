@@ -55,9 +55,6 @@ secret.*
 *apikey*
 
 # 运行状态、日志、缓存
-data/*
-!data/.gitkeep
-!data/**/.gitkeep
 logs/
 *.log
 *.db
@@ -80,3 +77,9 @@ dist/
 build/
 *.egg-info/
 *.zip
+
+# Runtime data: keep only directory placeholders
+data/*
+!data/.gitkeep
+!data/**/
+!data/**/.gitkeep

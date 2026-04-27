@@ -155,3 +155,55 @@ bridge 应该自动进入重连循环。
 9. 命令消息优先处理，避免无意义保存媒体
 10. .gitignore 正确保留嵌套 .gitkeep
 ```
+
+
+## 9. Hermes 与 OneBot 生命周期边界
+
+维护时必须保持下面的边界：
+
+```text
+Hermes gateway 是全局资源
+OneBot WebSocket 是可重连资源
+```
+
+不要在 OneBot 断线重连时停止 Hermes gateway。
+
+正确：
+
+```text
+OneBot 断开 -> 关闭 OneBotClient -> 5 秒后重连 OneBot
+```
+
+错误：
+
+```text
+OneBot 断开 -> 停止 Hermes -> 重新启动 Hermes
+```
+
+否则会导致用户看到项目反复重置、gateway 反复启动。
+
+
+## 10. OneBot 重连延迟规则
+
+OneBot 连接断开后必须延迟重连。
+
+需要同时覆盖：
+
+```text
+1. 异常断开
+2. 正常关闭
+```
+
+正确行为：
+
+```text
+OneBot 断开 -> 关闭 OneBotClient -> 等待 5 秒 -> 重连 OneBot
+```
+
+错误行为：
+
+```text
+OneBot 正常关闭 -> 立即 while 循环 -> 快速重连刷屏
+```
+
+Hermes gateway 不应该因为 OneBot 断开而重启。

@@ -5,6 +5,12 @@ OneBot WebSocket 客户端。
 1. 连接 NapCat 的 OneBot v11 WebSocket。
 2. 接收 QQ 消息事件。
 3. 通过 OneBot action 发送私聊/群聊消息。
+
+稳定性设计：
+- OneBot 断开时只重连 OneBot，不应该影响 Hermes gateway。
+- call_api 的 send_str 失败也会清理 pending。
+- listen 创建的 handler task 会被集中管理。
+- close 时会取消尚未完成的 handler task。
 """
 
 from __future__ import annotations
@@ -29,6 +35,9 @@ class OneBotClient:
 
         # 保存 action 请求的 echo -> Future，用于等待 API 响应
         self.pending: dict[str, asyncio.Future] = {}
+
+        # 保存正在处理的消息任务，方便断线/退出时统一取消
+        self.handler_tasks: set[asyncio.Task] = set()
 
         # 机器人自身 QQ 号，可通过 get_login_info 获取
         self.self_id: str = ""
@@ -55,19 +64,38 @@ class OneBotClient:
             print(f"[OneBot] get_login_info failed: {exc}")
 
     async def close(self) -> None:
-        """关闭 WebSocket 和 HTTP session。"""
-        if self.ws:
+        """关闭 WebSocket、HTTP session，并取消未完成的消息任务。"""
+        for task in list(self.handler_tasks):
+            if not task.done():
+                task.cancel()
+
+        if self.handler_tasks:
+            await asyncio.gather(*self.handler_tasks, return_exceptions=True)
+            self.handler_tasks.clear()
+
+        for future in list(self.pending.values()):
+            if not future.done():
+                future.set_exception(RuntimeError("OneBot client closed"))
+
+        self.pending.clear()
+
+        if self.ws and not self.ws.closed:
             await self.ws.close()
-        if self.session:
+
+        if self.session and not self.session.closed:
             await self.session.close()
 
-    async def call_api(self, action: str, params: dict[str, Any], timeout: int = 15) -> Any:
+    async def call_api(
+        self,
+        action: str,
+        params: dict[str, Any],
+        timeout: int = 15,
+    ) -> Any:
         """调用 OneBot action API。"""
         if not self.ws:
             raise RuntimeError("OneBot WebSocket not connected")
 
         echo = uuid.uuid4().hex
-
         payload = {
             "action": action,
             "params": params,
@@ -78,9 +106,8 @@ class OneBotClient:
         future = loop.create_future()
         self.pending[echo] = future
 
-        await self.ws.send_str(json.dumps(payload, ensure_ascii=False))
-
         try:
+            await self.ws.send_str(json.dumps(payload, ensure_ascii=False))
             return await asyncio.wait_for(future, timeout=timeout)
         finally:
             self.pending.pop(echo, None)
@@ -93,9 +120,8 @@ class OneBotClient:
         """
         检查 bridge -> NapCat action API 是否可用。
 
-        注意：
-        - 收到 /ping 命令本身，说明 QQ -> NapCat -> bridge 这一段已经通了。
-        - 这里额外调用 get_login_info，检查 bridge 是否能主动调用 NapCat action。
+        收到 /ping 命令本身，说明 QQ -> NapCat -> bridge 已经通了；
+        这里额外调用 get_login_info，检查 bridge 是否能主动调用 NapCat action。
         """
         try:
             info = await self.get_login_info()
@@ -113,7 +139,6 @@ class OneBotClient:
 
         except Exception as exc:
             return False, f"OneBot action 调用失败：{exc}"
-
 
     async def send_private_msg(self, user_id: str, message: str) -> Any:
         """发送私聊消息。"""
@@ -135,7 +160,11 @@ class OneBotClient:
             },
         )
 
-    async def send_segments_private_msg(self, user_id: str, message: list[dict[str, Any]]) -> Any:
+    async def send_segments_private_msg(
+        self,
+        user_id: str,
+        message: list[dict[str, Any]],
+    ) -> Any:
         """发送私聊消息段，例如图片消息段。"""
         return await self.call_api(
             "send_private_msg",
@@ -145,7 +174,11 @@ class OneBotClient:
             },
         )
 
-    async def send_segments_group_msg(self, group_id: str, message: list[dict[str, Any]]) -> Any:
+    async def send_segments_group_msg(
+        self,
+        group_id: str,
+        message: list[dict[str, Any]],
+    ) -> Any:
         """发送群聊消息段，例如图片消息段。"""
         return await self.call_api(
             "send_group_msg",
@@ -155,7 +188,11 @@ class OneBotClient:
             },
         )
 
-    async def send_segments_reply(self, event: dict[str, Any], message: list[dict[str, Any]]) -> None:
+    async def send_segments_reply(
+        self,
+        event: dict[str, Any],
+        message: list[dict[str, Any]],
+    ) -> None:
         """根据消息事件类型自动发送消息段。"""
         message_type = event.get("message_type")
 
@@ -165,7 +202,13 @@ class OneBotClient:
         elif message_type == "group":
             await self.send_segments_group_msg(str(event["group_id"]), message)
 
-    async def upload_group_file(self, group_id: str, file_path: str, name: str, folder: str = "/") -> Any:
+    async def upload_group_file(
+        self,
+        group_id: str,
+        file_path: str,
+        name: str,
+        folder: str = "/",
+    ) -> Any:
         """上传群文件。NapCat / OneBot 扩展 API。"""
         return await self.call_api(
             "upload_group_file",
@@ -178,7 +221,12 @@ class OneBotClient:
             timeout=120,
         )
 
-    async def upload_private_file(self, user_id: str, file_path: str, name: str) -> Any:
+    async def upload_private_file(
+        self,
+        user_id: str,
+        file_path: str,
+        name: str,
+    ) -> Any:
         """上传私聊文件。NapCat / OneBot 扩展 API。"""
         return await self.call_api(
             "upload_private_file",
@@ -190,7 +238,6 @@ class OneBotClient:
             timeout=120,
         )
 
-
     async def send_reply(self, event: dict[str, Any], message: str) -> None:
         """根据消息事件类型自动回复私聊或群聊。"""
         message_type = event.get("message_type")
@@ -200,6 +247,23 @@ class OneBotClient:
 
         elif message_type == "group":
             await self.send_group_msg(str(event["group_id"]), message)
+
+    def _track_handler_task(self, task: asyncio.Task) -> None:
+        """记录消息处理 task，并在完成后移除。"""
+        self.handler_tasks.add(task)
+
+        def _cleanup(done_task: asyncio.Task) -> None:
+            self.handler_tasks.discard(done_task)
+
+            try:
+                exc = done_task.exception()
+            except asyncio.CancelledError:
+                return
+
+            if exc:
+                print(f"[OneBot] handler task failed: {exc}")
+
+        task.add_done_callback(_cleanup)
 
     async def listen(self, handler: Callable[[dict[str, Any]], Awaitable[None]]) -> None:
         """
@@ -221,11 +285,9 @@ class OneBotClient:
                 print(f"[OneBot] invalid json: {msg.data}")
                 continue
 
-            # 保存 self_id，后续用于判断群聊是否 @ 机器人
             if data.get("self_id") and not self.self_id:
                 self.self_id = str(data["self_id"])
 
-            # OneBot action API 响应
             echo = data.get("echo")
             if echo and echo in self.pending:
                 future = self.pending[echo]
@@ -236,7 +298,6 @@ class OneBotClient:
                         future.set_exception(RuntimeError(data))
                 continue
 
-            # QQ 消息事件
             if data.get("post_type") == "message":
-                # 每条消息异步处理，避免阻塞 WebSocket 收消息
-                asyncio.create_task(handler(data))
+                task = asyncio.create_task(handler(data))
+                self._track_handler_task(task)
