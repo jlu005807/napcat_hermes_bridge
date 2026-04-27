@@ -298,7 +298,9 @@ class MessageRouter:
                 "/profile use <name> - 切换 Hermes profile，仅管理员可用",
                 "/profile restart - 重启当前 Hermes profile，仅管理员可用",
                 "/model - 显示当前 Model 和可用选项，仅管理员可用",
+                "/model list - 查看 Hermes 可用模型列表",
                 "/model <模型名> - 切换当前 profile 的 Model，仅管理员可用",
+                "/model reset - 恢复当前 profile 的默认 Model，仅管理员可用",
                 "/reloadenv - 手动重载 .env，仅管理员可用",
                 "",
                 f"当前 profile：{current}",
@@ -418,6 +420,17 @@ class MessageRouter:
             return
 
         model = args[0].strip()
+
+        # /model reset — 恢复当前 profile 的默认模型
+        if model.lower() in {"reset", "default"}:
+            try:
+                result = await self.profile_manager.reset_model()
+                # 清除缓存，下次 /model 会重新拉取
+                self.hermes.invalidate_model_cache()
+                await self.onebot.send_reply(event, result)
+            except Exception as exc:
+                await self.onebot.send_reply(event, f"恢复默认模型失败：{exc}")
+            return
 
         # 用 Hermes /v1/models 验证模型是否存在
         try:

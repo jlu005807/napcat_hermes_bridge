@@ -121,6 +121,13 @@ class HermesProfileManager:
         await self.state.set_active_model(profile, normalized_model)
         return f"已切换当前 profile={profile} 的模型为：{normalized_model}"
 
+    async def reset_model(self) -> str:
+        """重置当前 profile 的模型为默认值。"""
+        profile = self.current_profile
+        await self.state.clear_active_model(profile)
+        default = self.config.default_profile_model
+        return f"已恢复 profile={profile} 的默认模型：{default}"
+
     def get_model_status_summary(self) -> dict[str, object]:
         """返回当前 profile/model 相关状态摘要。"""
         profile = self.current_profile

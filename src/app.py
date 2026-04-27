@@ -139,6 +139,9 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
         if config_reloader:
             await config_reloader.stop()
 
+        if hermes:
+            await hermes.close()
+
         if profile_manager:
             await profile_manager.stop()
 

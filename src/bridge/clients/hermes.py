@@ -10,6 +10,7 @@ QQ 文本 -> POST /v1/responses -> Hermes 回复文本
 
 from __future__ import annotations
 
+import time
 from typing import Any
 
 import httpx
@@ -24,6 +25,33 @@ class HermesClient:
     def __init__(self, config: Config, profile_manager: HermesProfileManager):
         self.config = config
         self.profile_manager = profile_manager
+
+        # 持久化 HTTP 连接池，减少重复建连开销
+        self._client: httpx.AsyncClient | None = None
+
+        # 模型列表缓存：(profile_name, fetched_at, models)
+        self._model_cache: tuple[str, float, list[str]] | None = None
+        self._model_cache_ttl: float = 60.0  # 60 秒缓存
+
+    async def _ensure_client(self) -> httpx.AsyncClient:
+        """确保 HTTP client 已创建。"""
+        if self._client is None or self._client.is_closed:
+            self._client = httpx.AsyncClient(
+                timeout=httpx.Timeout(
+                    connect=5.0,
+                    read=self.config.request_timeout,
+                    write=30.0,
+                    pool=5.0,
+                ),
+                limits=httpx.Limits(max_keepalive_connections=5, max_connections=20),
+            )
+        return self._client
+
+    async def close(self) -> None:
+        """关闭 HTTP 连接池（程序退出时调用）。"""
+        if self._client and not self._client.is_closed:
+            await self._client.aclose()
+            self._client = None
 
     async def ping(self) -> tuple[bool, str]:
         """
@@ -44,8 +72,8 @@ class HermesClient:
         }
 
         try:
-            async with httpx.AsyncClient(timeout=5) as client:
-                resp = await client.get(url, headers=headers)
+            client = await self._ensure_client()
+            resp = await client.get(url, headers=headers)
 
             if resp.status_code in {401, 403}:
                 return False, f"HTTP {resp.status_code}，Hermes API Key 可能不匹配"
@@ -59,15 +87,26 @@ class HermesClient:
             return False, f"连接失败：{exc}"
 
 
-    async def list_models(self) -> list[str]:
-        """从 Hermes /v1/models 读取服务端暴露的模型列表。"""
+    async def list_models(self, force_refresh: bool = False) -> list[str]:
+        """从 Hermes /v1/models 读取服务端暴露的模型列表。
+
+        带缓存：同一 profile 60 秒内不重复请求。
+        force_refresh=True 时跳过缓存。"""
+        profile = self.profile_manager.get_current_profile()
+
+        # 检查缓存
+        if not force_refresh and self._model_cache is not None:
+            cached_profile, cached_at, cached_models = self._model_cache
+            if cached_profile == profile and (time.monotonic() - cached_at) < self._model_cache_ttl:
+                return list(cached_models)
+
         url = f"{self.config.hermes_base_url}/models"
         headers = {
             "Authorization": f"Bearer {self.config.hermes_api_key}",
         }
 
-        async with httpx.AsyncClient(timeout=10) as client:
-            resp = await client.get(url, headers=headers)
+        client = await self._ensure_client()
+        resp = await client.get(url, headers=headers)
 
         if resp.status_code >= 400:
             raise RuntimeError(f"Hermes HTTP {resp.status_code}: {resp.text}")
@@ -83,7 +122,13 @@ class HermesClient:
                 elif isinstance(item, str):
                     result.append(item)
 
+        # 更新缓存
+        self._model_cache = (profile, time.monotonic(), result)
         return result
+
+    def invalidate_model_cache(self) -> None:
+        """清除模型列表缓存（profile 切换时调用）。"""
+        self._model_cache = None
 
     async def ask(self, prompt: str) -> str:
         """向当前 Hermes profile 发送问题。"""
@@ -112,8 +157,8 @@ class HermesClient:
             f"conversation={conversation}"
         )
 
-        async with httpx.AsyncClient(timeout=self.config.request_timeout) as client:
-            resp = await client.post(url, headers=headers, json=body)
+        client = await self._ensure_client()
+        resp = await client.post(url, headers=headers, json=body)
 
         if resp.status_code >= 400:
             raise RuntimeError(f"Hermes HTTP {resp.status_code}: {resp.text}")
