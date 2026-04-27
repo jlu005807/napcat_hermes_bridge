@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.4.6-final-check
+
+最后检查与规范维护版本，不新增功能。
+
+### 修正
+
+- 语法和 AST 检查通过。
+- `profile_manager.py` 在启动 gateway 后增加短暂启动缓冲，降低极端情况下 ready 探测过早的问题。
+- `wait_ready()` 中增加 gateway 子进程提前退出检测，避免无意义等待到超时。
+- 清理 `main.py` 中未使用的参数。
+- 打包时再次确认不包含 `.env`、`__pycache__`、`*.pyc`、logs 和运行数据。
+
+
 ## 0.4.5-gateway-replace
 
 修复切换 Hermes profile 时出现 `Gateway already running (PID xxx)` 的问题。

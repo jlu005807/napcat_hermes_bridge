@@ -10,6 +10,7 @@ docs/QUICKSTART.md                # 最短路径跑通项目
 docs/ARCHITECTURE.md              # 项目架构与消息链路
 docs/LIFECYCLE.md                # Hermes gateway 与 OneBot 重连生命周期
 docs/GATEWAY_CLI.md              # Hermes gateway run --replace / stop 说明
+docs/FINAL_CHECK.md             # 最终检查记录
 docs/CONFIGURATION.md             # .env 配置项完整说明
 docs/ENV_RELOAD.md                 # .env 热重载说明
 docs/NAPCAT_SETUP.md              # NapCat / OneBot 配置说明

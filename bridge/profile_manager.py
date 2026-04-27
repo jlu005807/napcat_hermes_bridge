@@ -133,6 +133,10 @@ class HermesProfileManager:
         """构造停止命令。"""
         return self._profile_prefix(profile) + ["gateway", "stop"]
 
+    def _process_exited_early(self) -> bool:
+        """判断 gateway 子进程是否已经提前退出。"""
+        return self.process is not None and self.process.returncode is not None
+
     async def _run_control_command(
         self,
         cmd: list[str],
@@ -212,6 +216,8 @@ class HermesProfileManager:
         asyncio.create_task(self._pipe_logs(profile))
 
         try:
+            # 给 gateway 子进程一点启动时间，避免极端情况下刚 fork 就立即探测。
+            await asyncio.sleep(0.5)
             await self.wait_ready()
         except Exception:
             await self.stop(profile=profile)
@@ -308,6 +314,9 @@ class HermesProfileManager:
         attempts = max(1, self.config.hermes_startup_timeout * 2)
 
         for _ in range(attempts):
+            if self._process_exited_early():
+                raise RuntimeError("Hermes gateway 子进程已提前退出，请查看上方 Hermes 日志。")
+
             try:
                 async with httpx.AsyncClient(timeout=2) as client:
                     resp = await client.get(
