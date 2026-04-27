@@ -2,6 +2,8 @@
 
 一个基于 Python 的 QQ 个人号到 Hermes Agent 的桥接项目。
 
+核心源码位于 `src/`，根目录 `main.py` 仅作为启动入口。
+
 项目用于把 NapCat / OneBot v11 收到的 QQ 消息转发给 Hermes，并把 Hermes 的回复发送回 QQ。  
 适合在 WSL / Linux 环境中运行，推荐 NapCat、Hermes、bridge 都部署在同一个 WSL 环境内。
 
@@ -30,35 +32,39 @@
 
 ```text
 napcat_hermes_bridge/
-├── main.py                         # 程序入口
-├── requirements.txt                # Python 依赖
-├── .env.example                    # 配置模板
-├── pyproject.toml                  # black / ruff 配置
-├── VERSION                         # 当前版本
-├── CHANGELOG.md                    # 版本记录
-├── bridge/
-│   ├── config.py                   # 配置读取
-│   ├── config_reloader.py          # .env 热重载
-│   ├── onebot_client.py            # NapCat / OneBot WebSocket 客户端
-│   ├── hermes_client.py            # Hermes API 客户端
-│   ├── profile_manager.py          # Hermes profile 启停与切换
-│   ├── router.py                   # QQ 消息路由与命令处理
-│   ├── message_parser.py           # OneBot 消息段解析
-│   ├── formatter.py                # Hermes 回复格式清理
-│   ├── media_manager.py            # 用户上传图片/文件处理
-│   ├── artifact_parser.py          # 解析 [[send_image:path]] / [[send_file:path]]
-│   ├── artifact_sender.py          # 安全发送图片/文件 artifact
-│   ├── model_spec.py               # /model 参数解析
-│   ├── security.py                 # 路径、扩展名、敏感文件校验
-│   ├── state.py                    # 本地状态持久化
-│   └── health_server.py            # 健康检查 HTTP 服务
+├── main.py                         # 根目录启动入口，转发到 src/app.py
+├── src/
+│   ├── app.py                      # 程序主入口
+│   └── bridge/
+│       ├── config/                 # 配置读取与热重载
+│       │   ├── config.py
+│       │   └── reloader.py
+│       ├── clients/                # 外部服务客户端
+│       │   ├── onebot.py           # NapCat / OneBot WebSocket 客户端
+│       │   └── hermes.py           # Hermes API 客户端
+│       ├── core/                   # 核心业务流程
+│       │   ├── router.py           # QQ 消息路由与命令处理
+│       │   ├── profile_manager.py  # Hermes profile 启停与切换
+│       │   ├── state.py            # 本地状态持久化
+│       │   ├── message_parser.py   # OneBot 消息段解析
+│       │   └── model_spec.py       # /model 参数解析
+│       ├── media/                  # 图片/文件输入输出
+│       │   ├── manager.py          # 用户上传文件处理
+│       │   ├── artifact_parser.py  # 解析 [[send_image:path]] / [[send_file:path]]
+│       │   └── artifact_sender.py  # 安全发送 artifact
+│       ├── utils/                  # 通用工具
+│       │   ├── formatter.py
+│       │   └── security.py
+│       └── server/
+│           └── health.py           # 健康检查 HTTP 服务
+├── requirements.txt
+├── .env.example
+├── pyproject.toml
+├── VERSION
+├── CHANGELOG.md
 └── data/
-    ├── .gitkeep
-    ├── media/
-    │   └── incoming/
-    │       └── .gitkeep
+    ├── media/incoming/
     └── artifacts/
-        └── .gitkeep
 ```
 
 ---

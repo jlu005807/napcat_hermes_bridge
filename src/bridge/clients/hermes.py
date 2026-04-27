@@ -14,8 +14,8 @@ from typing import Any
 
 import httpx
 
-from bridge.config import Config
-from bridge.profile_manager import HermesProfileManager
+from bridge.config.config import Config
+from bridge.core.profile_manager import HermesProfileManager
 
 
 class HermesClient:

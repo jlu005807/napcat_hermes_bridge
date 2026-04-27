@@ -18,10 +18,10 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from bridge.artifact_parser import ArtifactDirective
-from bridge.config import Config
-from bridge.onebot_client import OneBotClient
-from bridge.security import safe_join, validate_existing_file
+from bridge.media.artifact_parser import ArtifactDirective
+from bridge.config.config import Config
+from bridge.clients.onebot import OneBotClient
+from bridge.utils.security import safe_join, validate_existing_file
 
 
 class ArtifactSender:

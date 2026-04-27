@@ -25,9 +25,9 @@ from urllib.parse import urlparse
 
 import httpx
 
-from bridge.config import Config
-from bridge.onebot_client import OneBotClient
-from bridge.security import sanitize_filename, validate_existing_file
+from bridge.config.config import Config
+from bridge.clients.onebot import OneBotClient
+from bridge.utils.security import sanitize_filename, validate_existing_file
 
 
 @dataclass

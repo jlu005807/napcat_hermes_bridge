@@ -14,8 +14,8 @@ from __future__ import annotations
 
 from aiohttp import web
 
-from bridge.config import Config
-from bridge.profile_manager import HermesProfileManager
+from bridge.config.config import Config
+from bridge.core.profile_manager import HermesProfileManager
 
 
 class HealthServer:

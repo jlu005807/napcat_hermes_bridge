@@ -30,9 +30,9 @@ from dataclasses import dataclass
 
 import httpx
 
-from bridge.config import Config
-from bridge.model_spec import normalize_model_name
-from bridge.state import StateStore
+from bridge.config.config import Config
+from bridge.core.model_spec import normalize_model_name
+from bridge.core.state import StateStore
 
 
 @dataclass

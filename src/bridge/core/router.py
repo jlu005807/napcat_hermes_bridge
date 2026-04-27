@@ -13,17 +13,17 @@ from __future__ import annotations
 import asyncio
 from typing import Any
 
-from bridge.artifact_parser import parse_artifact_directives
-from bridge.artifact_sender import ArtifactSender
-from bridge.config import Config
-from bridge.config_reloader import ConfigReloader
-from bridge.formatter import clean_reply, split_long_text
-from bridge.hermes_client import HermesClient
-from bridge.media_manager import MediaManager
-from bridge.message_parser import extract_text, is_at_bot, is_command, parse_command
-from bridge.model_spec import format_model_help
-from bridge.onebot_client import OneBotClient
-from bridge.profile_manager import HermesProfileManager
+from bridge.media.artifact_parser import parse_artifact_directives
+from bridge.media.artifact_sender import ArtifactSender
+from bridge.config.config import Config
+from bridge.config.reloader import ConfigReloader
+from bridge.utils.formatter import clean_reply, split_long_text
+from bridge.clients.hermes import HermesClient
+from bridge.media.manager import MediaManager
+from bridge.core.message_parser import extract_text, is_at_bot, is_command, parse_command
+from bridge.core.model_spec import format_model_help
+from bridge.clients.onebot import OneBotClient
+from bridge.core.profile_manager import HermesProfileManager
 
 
 class MessageRouter:

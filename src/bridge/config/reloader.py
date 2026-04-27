@@ -21,7 +21,7 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from bridge.config import Config, apply_config_update, load_config
+from bridge.config.config import Config, apply_config_update, load_config
 
 
 RESTART_SUGGESTED_FIELDS = {

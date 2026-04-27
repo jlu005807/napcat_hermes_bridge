@@ -1,1 +1,0 @@
-"""NapCat Hermes Bridge 包。"""
