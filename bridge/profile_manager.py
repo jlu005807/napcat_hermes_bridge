@@ -1,3 +1,4 @@
+
 """
 Hermes Profile 管理器。
 
@@ -6,9 +7,18 @@ Hermes Profile 管理器。
 - 同一时间只启动一个 Hermes profile
 - QQ 命令 /profile use <name> 会停止旧 profile，启动新 profile
 
-注意：
-Hermes gateway 的生命周期独立于 OneBot 连接。
-NapCat WebSocket 断开重连时，不应该停止或重启 Hermes gateway。
+重要修复：
+Hermes gateway CLI 本身会维护 gateway PID。
+仅仅 terminate Python subprocess 不一定能清理 Hermes 记录的 gateway。
+因此本模块使用 Hermes 官方命令：
+
+启动：
+    hermes gateway run --replace
+    hermes -p senpai gateway run --replace
+
+停止：
+    hermes gateway stop
+    hermes -p senpai gateway stop
 """
 
 from __future__ import annotations
@@ -39,11 +49,8 @@ class HermesProfileManager:
     def __init__(self, config: Config, state: StateStore):
         self.config = config
         self.state = state
-
         self.current_profile: str = config.default_profile
         self.process: asyncio.subprocess.Process | None = None
-
-        # 切换 profile 必须串行执行，避免多个重启命令冲突
         self.switch_lock = asyncio.Lock()
 
     async def init(self) -> None:
@@ -72,7 +79,6 @@ class HermesProfileManager:
         """获取 /v1/responses 请求体里的 model 名。"""
         if self._is_default_profile(self.current_profile):
             return self.config.default_profile_model
-
         return self.current_profile
 
     def get_conversation_name(self) -> str:
@@ -92,35 +98,85 @@ class HermesProfileManager:
         )
 
     async def on_config_reloaded(self, changed_fields: list[str]) -> list[str]:
-        """
-        .env 热重载后的回调。
-
-        这里不主动重启 Hermes，避免用户保存 .env 时中断正在处理的对话。
-        如果修改了端口、API key、Hermes 命令等配置，用户可以手动执行：
-            /profile restart
-        """
+        """热重载后的提示，不自动重启 Hermes。"""
         warnings: list[str] = []
-
         if self.current_profile not in self.config.allowed_profiles:
             warnings.append(
                 f"当前 profile={self.current_profile} 不在新的 ALLOWED_PROFILES 中，"
                 "当前会话仍会保持；建议管理员切换到允许的 profile。"
             )
-
         return warnings
 
     def _is_default_profile(self, profile: str) -> bool:
         """判断是否为 Hermes 默认 agent。"""
         return profile.strip().lower() in {"default", "default-agent", "default_agent"}
 
-    def _build_gateway_command(self, profile: str) -> list[str]:
-        """构造 Hermes gateway 启动命令。"""
-        base_cmd = shlex.split(self.config.hermes_cmd)
+    def _base_cmd(self) -> list[str]:
+        return shlex.split(self.config.hermes_cmd)
 
+    def _profile_prefix(self, profile: str) -> list[str]:
+        base = self._base_cmd()
         if self._is_default_profile(profile):
-            return base_cmd + ["gateway"]
+            return base
+        return base + ["-p", profile]
 
-        return base_cmd + ["-p", profile, "gateway"]
+    def _build_gateway_run_command(self, profile: str) -> list[str]:
+        """
+        构造启动命令。
+
+        使用 run --replace 是为了处理 Hermes CLI 内部残留 PID：
+        Gateway already running (PID xxx)
+        """
+        return self._profile_prefix(profile) + ["gateway", "run", "--replace"]
+
+    def _build_gateway_stop_command(self, profile: str) -> list[str]:
+        """构造停止命令。"""
+        return self._profile_prefix(profile) + ["gateway", "stop"]
+
+    async def _run_control_command(
+        self,
+        cmd: list[str],
+        timeout: int = 15,
+        check: bool = False,
+    ) -> tuple[int, str, str]:
+        """运行短生命周期 Hermes 控制命令，例如 gateway stop。"""
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+
+        try:
+            stdout_raw, stderr_raw = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        except asyncio.TimeoutError:
+            proc.kill()
+            await proc.wait()
+            raise RuntimeError(f"命令超时：{' '.join(cmd)}")
+
+        stdout = stdout_raw.decode("utf-8", errors="replace").strip()
+        stderr = stderr_raw.decode("utf-8", errors="replace").strip()
+
+        if stdout:
+            print(f"[HermesProfile:control:stdout] {stdout}")
+        if stderr:
+            print(f"[HermesProfile:control:stderr] {stderr}")
+
+        if check and proc.returncode != 0:
+            raise RuntimeError(
+                f"命令失败 exit={proc.returncode}: {' '.join(cmd)}\n{stdout}\n{stderr}"
+            )
+
+        return proc.returncode or 0, stdout, stderr
+
+    async def _stop_gateway_cli(self, profile: str) -> None:
+        """调用 Hermes 官方 gateway stop，清理 CLI 自己记录的 gateway。"""
+        cmd = self._build_gateway_stop_command(profile)
+        print(f"[HermesProfile] stop command: {' '.join(cmd)}")
+        try:
+            await self._run_control_command(cmd, timeout=15, check=False)
+        except Exception as exc:
+            # stop 失败不一定是致命问题，可能只是没有 gateway 正在运行
+            print(f"[HermesProfile] gateway stop command ignored: {exc}")
 
     async def start(self, profile: str) -> None:
         """启动指定 Hermes profile 的 gateway。"""
@@ -133,7 +189,7 @@ class HermesProfileManager:
             return
 
         if self.process and self.process.returncode is None:
-            await self.stop()
+            await self.stop(profile=self.current_profile)
 
         env = os.environ.copy()
         env["API_SERVER_ENABLED"] = "true"
@@ -141,8 +197,7 @@ class HermesProfileManager:
         env["API_SERVER_PORT"] = str(self.config.hermes_port)
         env["API_SERVER_KEY"] = self.config.hermes_api_key
 
-        cmd = self._build_gateway_command(profile)
-
+        cmd = self._build_gateway_run_command(profile)
         print(f"[HermesProfile] starting profile: {profile}")
         print(f"[HermesProfile] command: {' '.join(cmd)}")
 
@@ -159,42 +214,42 @@ class HermesProfileManager:
         try:
             await self.wait_ready()
         except Exception:
-            await self.stop()
+            await self.stop(profile=profile)
             self.current_profile = previous_profile
             raise
 
         self.current_profile = profile
         await self.state.set_current_profile(profile)
-
         print(f"[HermesProfile] profile ready: {profile}")
 
-    async def stop(self) -> None:
-        """停止当前 Hermes gateway。"""
-        if not self.process:
-            return
+    async def stop(self, profile: str | None = None) -> None:
+        """
+        停止 Hermes gateway。
 
-        if self.process.returncode is not None:
-            self.process = None
-            return
+        同时做两件事：
+        1. 尝试终止 Python 当前持有的 subprocess；
+        2. 调用 hermes gateway stop，清理 Hermes 自己维护的 gateway PID。
+        """
+        target_profile = profile or self.current_profile
 
-        print(f"[HermesProfile] stopping profile: {self.current_profile}")
-
-        self.process.terminate()
-
-        try:
-            await asyncio.wait_for(self.process.wait(), timeout=10)
-        except asyncio.TimeoutError:
-            print("[HermesProfile] terminate timeout, killing process")
-            self.process.kill()
-            await self.process.wait()
+        if self.process and self.process.returncode is None:
+            print(f"[HermesProfile] stopping profile subprocess: {target_profile}")
+            self.process.terminate()
+            try:
+                await asyncio.wait_for(self.process.wait(), timeout=10)
+            except asyncio.TimeoutError:
+                print("[HermesProfile] terminate timeout, killing process")
+                self.process.kill()
+                await self.process.wait()
 
         self.process = None
+        await self._stop_gateway_cli(target_profile)
 
     async def restart(self) -> str:
         """重启当前 profile。"""
         async with self.switch_lock:
             profile = self.current_profile
-            await self.stop()
+            await self.stop(profile=profile)
             await self.start(profile)
             return f"已重启 Hermes profile：{profile}"
 
@@ -215,7 +270,9 @@ class HermesProfileManager:
                 )
 
             old_profile = self.current_profile
-            await self.stop()
+
+            # 关键：先显式停止旧 profile，再启动新 profile
+            await self.stop(profile=old_profile)
 
             try:
                 await self.start(profile)
@@ -223,14 +280,12 @@ class HermesProfileManager:
 
             except Exception as switch_error:
                 print(f"[HermesProfile] switch to {profile} failed: {switch_error}")
-
                 try:
                     await self.start(old_profile)
                     return (
                         f"切换到 {profile} 失败：{switch_error}\n"
                         f"已回滚到 Hermes profile：{old_profile}"
                     )
-
                 except Exception as rollback_error:
                     self.current_profile = old_profile
                     await self.state.set_current_profile(old_profile)
@@ -247,13 +302,8 @@ class HermesProfileManager:
         return f"已开启新会话：{conversation}（version={version}）"
 
     async def wait_ready(self) -> None:
-        """等待 Hermes API Server 就绪。
-
-        只把 HTTP 200 视为真正 ready。
-        401/403 表示服务启动了，但 API Key 不匹配，需要明确报错。
-        """
+        """等待 Hermes API Server 就绪。只把 HTTP 200 视为真正 ready。"""
         url = f"{self.config.hermes_base_url}/models"
-
         last_error: Exception | str | None = None
         attempts = max(1, self.config.hermes_startup_timeout * 2)
 
@@ -298,7 +348,7 @@ class HermesProfileManager:
                 if not line:
                     break
 
-                text = line.decode("utf-8", errors="ignore").rstrip()
+                text = line.decode("utf-8", errors="replace").rstrip()
                 if text:
                     print(f"[Hermes:{profile}:{name}] {text}")
 

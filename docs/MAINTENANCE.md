@@ -181,3 +181,29 @@ OneBot 断开 -> 停止 Hermes -> 重新启动 Hermes
 ```
 
 否则会导致用户看到项目反复重置、gateway 反复启动。
+
+
+## 10. OneBot 重连延迟规则
+
+OneBot 连接断开后必须延迟重连。
+
+需要同时覆盖：
+
+```text
+1. 异常断开
+2. 正常关闭
+```
+
+正确行为：
+
+```text
+OneBot 断开 -> 关闭 OneBotClient -> 等待 5 秒 -> 重连 OneBot
+```
+
+错误行为：
+
+```text
+OneBot 正常关闭 -> 立即 while 循环 -> 快速重连刷屏
+```
+
+Hermes gateway 不应该因为 OneBot 断开而重启。

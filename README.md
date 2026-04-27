@@ -9,9 +9,11 @@ README.md                         # 项目总览与基础使用
 docs/QUICKSTART.md                # 最短路径跑通项目
 docs/ARCHITECTURE.md              # 项目架构与消息链路
 docs/LIFECYCLE.md                # Hermes gateway 与 OneBot 重连生命周期
+docs/GATEWAY_CLI.md              # Hermes gateway run --replace / stop 说明
 docs/CONFIGURATION.md             # .env 配置项完整说明
 docs/ENV_RELOAD.md                 # .env 热重载说明
 docs/NAPCAT_SETUP.md              # NapCat / OneBot 配置说明
+docs/WSL_ALL_IN_ONE.md            # WSL 全部本地运行说明
 docs/PROFILE_SWITCHING.md         # Hermes default agent 与 profile 切换
 docs/MEDIA_AND_ARTIFACTS.md       # 图片/文件输入输出说明
 docs/SECURITY.md                  # 安全边界与敏感文件防护
@@ -70,6 +72,8 @@ CHANGELOG.md                      # 版本变更记录
 8. .env 自动热重载和 /reloadenv 手动重载
 9. 健康检查服务会在重连时释放端口，避免端口占用
 10. OneBot 断线重连不会重启 Hermes gateway
+11. OneBot 正常关闭和异常断开都会延迟重连，避免快速重连刷屏
+12. Hermes gateway 启动使用 run --replace，切换 profile 前会调用 gateway stop
 ```
 
 暂不包含：

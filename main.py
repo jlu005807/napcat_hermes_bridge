@@ -104,6 +104,19 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
                     config_reloader=config_reloader,
                     stop_event=stop_event,
                 )
+
+                # WebSocket 可能是“正常关闭”，不会抛异常。
+                # 这种情况下也要等待一段时间再重连，避免快速重连刷屏。
+                if not stop_event.is_set():
+                    print(
+                        "[OneBot] connection closed; reconnecting in 5 seconds; "
+                        "Hermes gateway will stay running..."
+                    )
+                    try:
+                        await asyncio.wait_for(stop_event.wait(), timeout=5)
+                    except asyncio.TimeoutError:
+                        pass
+
             except asyncio.CancelledError:
                 raise
             except Exception as exc:
