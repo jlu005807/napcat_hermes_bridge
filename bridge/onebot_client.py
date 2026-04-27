@@ -265,6 +265,20 @@ class OneBotClient:
 
         task.add_done_callback(_cleanup)
 
+    def get_status_snapshot(self) -> dict[str, str | int | bool]:
+        """返回 OneBot 连接状态快照，用于 /status 展示。"""
+        ws_connected = bool(self.ws and not self.ws.closed)
+        session_open = bool(self.session and not self.session.closed)
+
+        return {
+            "ws_url": self.ws_url,
+            "ws_connected": ws_connected,
+            "session_open": session_open,
+            "self_id": self.self_id,
+            "pending_actions": len(self.pending),
+            "running_handler_tasks": sum(1 for task in self.handler_tasks if not task.done()),
+        }
+
     async def listen(self, handler: Callable[[dict[str, Any]], Awaitable[None]]) -> None:
         """
         监听 OneBot 事件。

@@ -156,6 +156,19 @@ class HermesProfileManager:
         await self.state.set_active_model(profile, normalized_model)
         return f"已切换当前 profile={profile} 的模型为：{normalized_model}"
 
+    def get_model_status_summary(self) -> dict[str, object]:
+        """返回当前 profile/model 相关状态摘要。"""
+        profile = self.current_profile
+        options = self.get_model_options(profile)
+        active = self.get_active_model(profile)
+
+        return {
+            "profile": profile,
+            "model": active,
+            "configured_models": options,
+            "model_switch_enabled": self.config.model_switch_enabled,
+        }
+
     async def on_config_reloaded(self, changed_fields: list[str]) -> list[str]:
         """热重载后的提示，不自动重启 Hermes。"""
         warnings: list[str] = []

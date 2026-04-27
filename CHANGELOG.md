@@ -1,5 +1,22 @@
 # Changelog
 
+## 0.5.2-status-enhanced
+
+增强 `/status` 命令，不新增运行时核心功能。
+
+### 改进
+
+- `/status` 显示当前 profile。
+- `/status` 显示当前 model。
+- `/status` 显示 conversation。
+- `/status` 显示 Hermes gateway 是否托管、是否运行。
+- `/status` 显示 OneBot WebSocket 是否连接、self_id、pending actions、handler tasks。
+- `/status` 显示管理员数量、允许 profile、用户/群白名单状态。
+- `/status` 显示触发规则、媒体目录、artifact 目录和热重载状态。
+- 新增 `docs/STATUS_COMMAND.md`。
+- README 增加 `/status` 文档入口。
+
+
 ## 0.5.1-model-hermes-syntax
 
 增强 `/model` 命令，支持 Hermes 会话风格的模型切换语法，并调整管理命令权限行为。

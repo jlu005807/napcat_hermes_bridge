@@ -291,7 +291,7 @@ class MessageRouter:
                 f"{self.config.bot_name} 可用命令：",
                 "/ping - 分层连通性测试：Bridge / NapCat / Hermes",
                 "/help - 查看帮助",
-                "/status - 查看 bridge 和 Hermes 状态",
+                "/status - 查看 profile、model、Hermes、OneBot、权限和媒体状态",
                 "/new - 为当前 profile 开启新会话，仅管理员可用",
                 "/profile - 查看当前 Hermes profile",
                 "/profile list - 查看可切换 profile",
@@ -310,29 +310,84 @@ class MessageRouter:
         await self.onebot.send_reply(event, text)
 
     async def _send_status(self, event: dict[str, Any]) -> None:
-        """发送状态信息。"""
+        """发送当前运行状态。
+
+        /status 用于排查：
+        1. 当前 profile 和 model 是否符合预期；
+        2. Hermes gateway 是否正在运行；
+        3. OneBot / NapCat 是否连接正常；
+        4. .env 热重载、媒体目录和权限配置是否正确。
+        """
         status = self.profile_manager.get_status()
         conversation = self.profile_manager.get_conversation_name()
+        model_summary = self.profile_manager.get_model_status_summary()
+        onebot_status = self.onebot.get_status_snapshot()
 
-        text = "\n".join(
-            [
-                "当前状态：",
-                f"- profile：{status.current_profile}",
-                f"- conversation：{conversation}",
-                f"- model：{self.profile_manager.get_model_name()}",
-                f"- managed：{status.managed}",
-                f"- hermes_process_running：{status.process_running}",
-                f"- hermes_base_url：{self.config.hermes_base_url}",
-                f"- env_file：{self.config.env_file}",
-                f"- env_reload_enabled：{self.config.env_reload_enabled}",
-                f"- env_reload_interval：{self.config.env_reload_interval}s",
-                f"- media_enabled：{self.config.media_enabled}",
-                f"- media_dir：{self.config.media_dir}",
-                f"- artifact_dir：{self.config.artifact_dir}",
-            ]
+        configured_models = model_summary.get("configured_models") or []
+        configured_model_text = (
+            ", ".join(str(item) for item in configured_models)
+            if configured_models
+            else "未配置"
         )
 
-        await self.onebot.send_reply(event, text)
+        allowed_profiles = ", ".join(self.profile_manager.list_profiles()) or "未配置"
+        keywords = ", ".join(sorted(self.config.keywords)) or "未配置"
+
+        lines = [
+            "📊 当前状态",
+            "",
+            "Hermes：",
+            f"- profile：{status.current_profile}",
+            f"- model：{model_summary.get('model')}",
+            f"- conversation：{conversation}",
+            f"- gateway_managed：{status.managed}",
+            f"- gateway_running：{status.process_running}",
+            f"- hermes_base_url：{self.config.hermes_base_url}",
+            f"- model_switch_enabled：{self.config.model_switch_enabled}",
+            f"- configured_models：{configured_model_text}",
+            "",
+            "OneBot / NapCat：",
+            f"- ws_url：{onebot_status['ws_url']}",
+            f"- ws_connected：{onebot_status['ws_connected']}",
+            f"- session_open：{onebot_status['session_open']}",
+            f"- self_id：{onebot_status['self_id'] or '未知'}",
+            f"- pending_actions：{onebot_status['pending_actions']}",
+            f"- running_handler_tasks：{onebot_status['running_handler_tasks']}",
+            "",
+            "会话与权限：",
+            f"- bot_qq：{self.config.bot_qq or '自动获取/未配置'}",
+            f"- admins_count：{len(self.config.admins)}",
+            f"- allowed_profiles：{allowed_profiles}",
+            f"- allowed_users：{'开启' if self.config.allowed_users else '未限制'}",
+            f"- allowed_groups：{'开启' if self.config.allowed_groups else '未限制'}",
+            f"- blocked_users_count：{len(self.config.blocked_users)}",
+            "",
+            "触发规则：",
+            f"- private_chat_enabled：{self.config.private_chat_enabled}",
+            f"- group_chat_enabled：{self.config.group_chat_enabled}",
+            f"- require_mention：{self.config.require_mention}",
+            f"- keywords：{keywords}",
+            "",
+            "运行配置：",
+            f"- reject_when_busy：{self.config.reject_when_busy}",
+            f"- max_reply_length：{self.config.max_reply_length}",
+            f"- request_timeout：{self.config.request_timeout}s",
+            f"- send_interval_ms：{self.config.send_interval_ms}",
+            "",
+            "媒体 / Artifact：",
+            f"- media_enabled：{self.config.media_enabled}",
+            f"- media_dir：{self.config.media_dir}",
+            f"- artifact_dir：{self.config.artifact_dir}",
+            f"- max_upload_size_mb：{self.config.max_upload_size_mb}",
+            f"- max_artifact_size_mb：{self.config.max_artifact_size_mb}",
+            "",
+            ".env 热重载：",
+            f"- env_file：{self.config.env_file}",
+            f"- env_reload_enabled：{self.config.env_reload_enabled}",
+            f"- env_reload_interval：{self.config.env_reload_interval}s",
+        ]
+
+        await self.onebot.send_reply(event, "\n".join(lines))
 
     async def _handle_new_conversation(self, event: dict[str, Any], user_id: str) -> None:
         """处理 /new，新建当前 profile 的全局会话。"""

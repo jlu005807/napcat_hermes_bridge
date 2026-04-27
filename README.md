@@ -11,6 +11,7 @@ docs/ARCHITECTURE.md              # 项目架构与消息链路
 docs/LIFECYCLE.md                # Hermes gateway 与 OneBot 重连生命周期
 docs/GATEWAY_CLI.md              # Hermes gateway run --replace / stop 说明
 docs/MODEL_COMMAND.md            # /model 模型切换命令说明
+docs/STATUS_COMMAND.md           # /status 状态命令说明
 docs/CONFIGURATION.md             # .env 配置项完整说明
 docs/ENV_RELOAD.md                 # .env 热重载说明
 docs/NAPCAT_SETUP.md              # NapCat / OneBot 配置说明
@@ -989,3 +990,35 @@ ARTIFACT_DIR 外的绝对路径
 当前 bridge 会保存图片并把路径传给 Hermes。  
 是否能真正理解图片，取决于当前 Hermes profile 是否有视觉模型或读取本地文件的工具能力。
 
+
+
+## `/status` 状态说明
+
+新版 `/status` 会显示：
+
+```text
+1. 当前 profile
+2. 当前 model
+3. 当前 conversation
+4. Hermes gateway 是否运行
+5. OneBot / NapCat 是否连接
+6. bot_qq、管理员数量、白名单状态
+7. 群聊触发规则
+8. media_dir / artifact_dir
+9. .env 热重载状态
+```
+
+排查问题时建议先执行：
+
+```text
+/ping
+/status
+/model
+/profile
+```
+
+详细说明见：
+
+```text
+docs/STATUS_COMMAND.md
+```
