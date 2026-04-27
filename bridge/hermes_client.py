@@ -62,7 +62,9 @@ class HermesClient:
     async def list_models(self) -> list[str]:
         """从 Hermes /v1/models 读取服务端暴露的模型列表。"""
         url = f"{self.config.hermes_base_url}/models"
-        headers = {"Authorization": f"Bearer {self.config.hermes_api_key}"}
+        headers = {
+            "Authorization": f"Bearer {self.config.hermes_api_key}",
+        }
 
         async with httpx.AsyncClient(timeout=10) as client:
             resp = await client.get(url, headers=headers)

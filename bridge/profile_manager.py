@@ -31,6 +31,7 @@ from dataclasses import dataclass
 import httpx
 
 from bridge.config import Config
+from bridge.model_spec import normalize_model_name
 from bridge.state import StateStore
 
 
@@ -80,7 +81,7 @@ class HermesProfileManager:
         active_model = self.state.get_active_model(self.current_profile)
         options = self.get_model_options(self.current_profile)
 
-        if active_model and active_model in options:
+        if active_model and (not options or active_model in options):
             return active_model
 
         if options:
@@ -131,7 +132,7 @@ class HermesProfileManager:
         active_model = self.state.get_active_model(target)
         options = self.get_model_options(target)
 
-        if active_model and active_model in options:
+        if active_model and (not options or active_model in options):
             return active_model
 
         return options[0] if options else self.get_model_name()
@@ -141,22 +142,19 @@ class HermesProfileManager:
         if not self.config.model_switch_enabled:
             return "当前 MODEL_SWITCH_ENABLED=false，模型切换已禁用。"
 
-        model = model.strip()
-        if not model:
-            return "模型名不能为空。"
-
+        normalized_model = normalize_model_name(model)
         profile = self.current_profile
         options = self.get_model_options(profile)
 
-        if model not in options:
+        if options and normalized_model not in options:
             return (
-                f"模型不允许：{model}\n"
+                f"模型不允许：{normalized_model}\n"
                 f"当前 profile：{profile}\n"
                 f"可用模型：{', '.join(options)}"
             )
 
-        await self.state.set_active_model(profile, model)
-        return f"已切换当前 profile={profile} 的模型为：{model}"
+        await self.state.set_active_model(profile, normalized_model)
+        return f"已切换当前 profile={profile} 的模型为：{normalized_model}"
 
     async def on_config_reloaded(self, changed_fields: list[str]) -> list[str]:
         """热重载后的提示，不自动重启 Hermes。"""
@@ -193,10 +191,6 @@ class HermesProfileManager:
     def _build_gateway_stop_command(self, profile: str) -> list[str]:
         """构造停止命令。"""
         return self._profile_prefix(profile) + ["gateway", "stop"]
-
-    def _process_exited_early(self) -> bool:
-        """判断 gateway 子进程是否已经提前退出。"""
-        return self.process is not None and self.process.returncode is not None
 
     async def _run_control_command(
         self,
@@ -277,8 +271,6 @@ class HermesProfileManager:
         asyncio.create_task(self._pipe_logs(profile))
 
         try:
-            # 给 gateway 子进程一点启动时间，避免极端情况下刚 fork 就立即探测。
-            await asyncio.sleep(0.5)
             await self.wait_ready()
         except Exception:
             await self.stop(profile=profile)
@@ -375,9 +367,6 @@ class HermesProfileManager:
         attempts = max(1, self.config.hermes_startup_timeout * 2)
 
         for _ in range(attempts):
-            if self._process_exited_early():
-                raise RuntimeError("Hermes gateway 子进程已提前退出，请查看上方 Hermes 日志。")
-
             try:
                 async with httpx.AsyncClient(timeout=2) as client:
                     resp = await client.get(

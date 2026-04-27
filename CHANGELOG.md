@@ -1,33 +1,27 @@
 # Changelog
 
-## 0.5.0-model-command
+## 0.5.1-model-hermes-syntax
 
-新增 `/model` 命令，支持在当前 Hermes profile 内切换请求模型。
+增强 `/model` 命令，支持 Hermes 会话风格的模型切换语法，并调整管理命令权限行为。
 
 ### 新增
 
-- `/model`：查看当前 profile 的当前模型和可切换模型列表。
-- `/model list`：同 `/model`。
-- `/model <模型名>`：切换当前 profile 的活动模型，仅管理员可用。
-- 模型选择会保存到 `data/state.json`。
-- 每个 profile 支持独立模型列表：`MODEL_OPTIONS_<PROFILE>`。
+- `/model`：显示当前 Model 和可用选项。
+- `/model claude-sonnet-4`：切换 Model，Provider 由 Hermes 自动识别。
+- `/model zai:glm-5`：切换 Provider 和 Model。
+- `/model custom:qwen-2.5`：使用 custom Provider 上的 Model。
+- `/model custom`：切换到 custom，让 Hermes 自行检测/使用默认模型。
+- `/model custom:local:qwen-2.5`：支持 Provider 后的多段模型名。
 
-### 说明
+### 权限调整
 
-`/model` 切换的是发送给 Hermes `/v1/responses` 的 `model` 字段。实际是否能改变底层 LLM，取决于 Hermes 当前 profile/API 是否支持该 model。
+- `/profile`
+- `/model`
+- `/new`
+- `/reloadenv`
 
-
-## 0.4.6-final-check
-
-最后检查与规范维护版本，不新增功能。
-
-### 修正
-
-- 语法和 AST 检查通过。
-- `profile_manager.py` 在启动 gateway 后增加短暂启动缓冲，降低极端情况下 ready 探测过早的问题。
-- `wait_ready()` 中增加 gateway 子进程提前退出检测，避免无意义等待到超时。
-- 清理 `main.py` 中未使用的参数。
-- 打包时再次确认不包含 `.env`、`__pycache__`、`*.pyc`、logs 和运行数据。
+以上管理命令只有管理员可执行。  
+非管理员发送这些命令时，不会收到“无权限”提示，而是被当作普通聊天内容交给 Hermes。
 
 
 ## 0.4.5-gateway-replace

@@ -31,6 +31,7 @@ async def run_onebot_connection(
     hermes: HermesClient,
     profile_manager: HermesProfileManager,
     config_reloader: ConfigReloader,
+    stop_event: asyncio.Event,
 ) -> None:
     """运行一次 OneBot 连接。
 
@@ -101,6 +102,7 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
                     hermes=hermes,
                     profile_manager=profile_manager,
                     config_reloader=config_reloader,
+                    stop_event=stop_event,
                 )
 
                 # WebSocket 可能是“正常关闭”，不会抛异常。

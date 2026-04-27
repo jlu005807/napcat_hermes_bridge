@@ -21,6 +21,7 @@ from bridge.formatter import clean_reply, split_long_text
 from bridge.hermes_client import HermesClient
 from bridge.media_manager import MediaManager
 from bridge.message_parser import extract_text, is_at_bot, is_command, parse_command
+from bridge.model_spec import format_model_help
 from bridge.onebot_client import OneBotClient
 from bridge.profile_manager import HermesProfileManager
 
@@ -47,6 +48,15 @@ class MessageRouter:
 
         # Hermes artifact 输出发送器
         self.artifact_sender = ArtifactSender(config, onebot)
+
+        # 大部分命令只允许管理员执行。
+        # 非管理员发送这些命令时，不回复“无权限”，而是把文本当作普通对话交给 Hermes。
+        self.admin_only_commands = {
+            "profile",
+            "new",
+            "reloadenv",
+            "model",
+        }
 
         # 当前版本先使用全局处理锁，避免多个 QQ 消息同时打到同一个 Hermes conversation
         self.ask_lock = asyncio.Lock()
@@ -146,6 +156,12 @@ class MessageRouter:
     async def _handle_command(self, event: dict[str, Any], text: str, user_id: str) -> bool:
         """处理命令消息。"""
         cmd, args = parse_command(text)
+
+        # 管理命令只允许管理员执行。
+        # 非管理员发送 /profile、/model 等内容时，返回 False，
+        # 外层会把它当作普通聊天文本发送给 Hermes。
+        if cmd in self.admin_only_commands and not self._is_admin(user_id):
+            return False
 
         if cmd == "ping":
             await self._handle_ping(event)
@@ -281,8 +297,8 @@ class MessageRouter:
                 "/profile list - 查看可切换 profile",
                 "/profile use <name> - 切换 Hermes profile，仅管理员可用",
                 "/profile restart - 重启当前 Hermes profile，仅管理员可用",
-                "/model - 查看当前 profile 可用模型",
-                "/model <模型名> - 切换当前 profile 的模型，仅管理员可用",
+                "/model - 显示当前 Model 和可用选项，仅管理员可用",
+                "/model <模型名> - 切换当前 profile 的 Model，仅管理员可用",
                 "/reloadenv - 手动重载 .env，仅管理员可用",
                 "",
                 f"当前 profile：{current}",
@@ -337,21 +353,32 @@ class MessageRouter:
         args: list[str],
         user_id: str,
     ) -> None:
-        """处理 /model 命令。"""
+        """处理 /model 命令。
+
+        /model
+            查看当前 profile 的当前模型和可用模型
+
+        /model <model>
+            切换当前 profile 的活动模型
+        """
         profile = self.profile_manager.get_current_profile()
 
-        if not args or args[0].lower() in {"list", "ls"}:
+        if not args or args[0].lower() in {"list", "ls", "help"}:
             configured = self.profile_manager.get_configured_model_options(profile)
             options = self.profile_manager.get_model_options(profile)
             active = self.profile_manager.get_active_model(profile)
 
             lines = [
                 f"当前 profile：{profile}",
-                f"当前模型：{active}",
+                f"当前 Model：{active}",
                 "",
-                "可切换模型：",
+                "可切换 Model：",
             ]
-            lines.extend(f"- {item}" for item in options)
+
+            if options:
+                lines.extend(f"- {item}" for item in options)
+            else:
+                lines.append("- 未配置；可在 .env 中设置 MODEL_OPTIONS_<PROFILE>")
 
             if not configured:
                 try:
@@ -362,19 +389,8 @@ class MessageRouter:
                 except Exception as exc:
                     lines.extend(["", f"读取 Hermes /v1/models 失败：{exc}"])
 
-            lines.extend(
-                [
-                    "",
-                    "切换用法：/model <模型名>",
-                    "模型列表来自 .env 中的 MODEL_OPTIONS_<PROFILE>。",
-                ]
-            )
-
+            lines.extend(["", format_model_help()])
             await self.onebot.send_reply(event, "\n".join(lines))
-            return
-
-        if not self._is_admin(user_id):
-            await self.onebot.send_reply(event, "只有管理员可以切换模型。")
             return
 
         model = args[0].strip()

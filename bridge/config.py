@@ -54,12 +54,17 @@ def split_list(value: str | None) -> list[str]:
 
 
 def env_key_for_profile(prefix: str, profile: str) -> str:
-    """根据 profile 名生成环境变量名，例如 senpai -> MODEL_OPTIONS_SENPAI。"""
+    """根据 profile 名生成环境变量名。"""
     normalized = re.sub(r"[^A-Za-z0-9]+", "_", profile).strip("_").upper()
     return f"{prefix}_{normalized}"
 
 
-def parse_model_options(get_value, profiles: set[str], default_profile: str, default_model: str) -> dict[str, list[str]]:
+def parse_model_options(
+    get_value,
+    profiles: set[str],
+    default_profile: str,
+    default_profile_model: str,
+) -> dict[str, list[str]]:
     """读取每个 profile 可切换的模型列表。"""
     options: dict[str, list[str]] = {}
 
@@ -68,7 +73,7 @@ def parse_model_options(get_value, profiles: set[str], default_profile: str, def
         values = split_list(get_value(key, ""))
 
         if not values and profile == default_profile:
-            values = [default_model]
+            values = [default_profile_model]
 
         options[profile] = values
 
@@ -196,13 +201,12 @@ def load_config(env_path: str | None = None) -> Config:
     # 保证默认 profile 一定在允许列表中
     allowed_profiles.add(default_profile)
 
-    default_profile_model = get("DEFAULT_PROFILE_MODEL", "hermes-agent")
     model_switch_enabled = str_to_bool(get("MODEL_SWITCH_ENABLED", "true"), True)
     model_options = parse_model_options(
         get_value=get,
         profiles=allowed_profiles,
         default_profile=default_profile,
-        default_model=default_profile_model,
+        default_profile_model=get("DEFAULT_PROFILE_MODEL", "hermes-agent"),
     )
 
     return Config(
@@ -222,7 +226,7 @@ def load_config(env_path: str | None = None) -> Config:
         hermes_startup_timeout=int(get("HERMES_STARTUP_TIMEOUT", "30")),
 
         default_profile=default_profile,
-        default_profile_model=default_profile_model,
+        default_profile_model=get("DEFAULT_PROFILE_MODEL", "hermes-agent"),
         allowed_profiles=allowed_profiles,
         conversation_prefix=get("HERMES_CONVERSATION_PREFIX", "qq-main"),
 
