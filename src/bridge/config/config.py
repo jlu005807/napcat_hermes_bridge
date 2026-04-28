@@ -110,6 +110,11 @@ class Config:
     health_host: str
     health_port: int
 
+    # 自动健康恢复
+    heartbeat_enabled: bool
+    heartbeat_interval: int
+    heartbeat_failure_threshold: int
+
     # 图片/文件输入输出
     media_enabled: bool
     media_dir: str
@@ -189,6 +194,10 @@ def load_config(env_path: str | None = None) -> Config:
         health_server_enabled=str_to_bool(get("HEALTH_SERVER_ENABLED", "true"), True),
         health_host=get("HEALTH_HOST", "127.0.0.1"),
         health_port=int(get("HEALTH_PORT", "8303")),
+
+        heartbeat_enabled=str_to_bool(get("HEARTBEAT_ENABLED", "true"), True),
+        heartbeat_interval=max(10, int(get("HEARTBEAT_INTERVAL", "30"))),
+        heartbeat_failure_threshold=max(1, int(get("HEARTBEAT_FAILURE_THRESHOLD", "3"))),
 
         media_enabled=str_to_bool(get("MEDIA_ENABLED", "true"), True),
         media_dir=get("MEDIA_DIR", "./data/media"),

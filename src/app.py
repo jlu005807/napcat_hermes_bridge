@@ -18,6 +18,7 @@ import signal
 from bridge.config.config import load_config
 from bridge.config.reloader import ConfigReloader
 from bridge.server.health import HealthServer, start_health_server
+from bridge.core.heartbeat import HermesHeartbeat
 from bridge.clients.hermes import HermesClient
 from bridge.clients.onebot import OneBotClient
 from bridge.core.profile_manager import HermesProfileManager
@@ -70,6 +71,7 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
     profile_manager: HermesProfileManager | None = None
     config_reloader: ConfigReloader | None = None
     health_server: HealthServer | None = None
+    heartbeat: HermesHeartbeat | None = None
 
     try:
         state = StateStore()
@@ -90,6 +92,23 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
         )
 
         health_server = await start_health_server(config, profile_manager)
+
+        # 自动健康恢复：网关不可达时自动重启
+        heartbeat_enabled = config.heartbeat_enabled and config.manage_hermes_process
+        if heartbeat_enabled:
+            heartbeat = HermesHeartbeat(
+                base_url=config.hermes_base_url,
+                check_interval=config.heartbeat_interval,
+                failure_threshold=config.heartbeat_failure_threshold,
+                restart_callback=profile_manager.restart_current_async,
+            )
+            await heartbeat.start()
+        else:
+            print(
+                "[Heartbeat] disabled"
+                if not config.heartbeat_enabled
+                else "[Heartbeat] skipped (MANAGE_HERMES_PROCESS=false)"
+            )
 
         # OneBot 重连循环：只重连 OneBot，不重启 Hermes gateway。
         while not stop_event.is_set():
@@ -130,6 +149,9 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
 
     finally:
         # 程序退出时才清理全局资源。
+        if heartbeat:
+            await heartbeat.stop()
+
         if health_server:
             await health_server.stop()
 

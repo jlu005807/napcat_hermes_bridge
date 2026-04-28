@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.6.1
+
+- **新增自动健康恢复**：HermesHeartbeat 模块周期性检查 Gateway 存活，连续 N 次失败后自动重启当前 profile
+- 新增配置项：`HEARTBEAT_ENABLED`、`HEARTBEAT_INTERVAL`、`HEARTBEAT_FAILURE_THRESHOLD`
+
 ## 0.6.0
 
 与 Hermes Gateway 深度整合，减少重复造轮子。

@@ -26,6 +26,7 @@
 12. OneBot 断线重连不会重启 Hermes gateway
 13. 切换 profile 时使用 gateway run --replace，无需先 stop
 14. 支持自定义 prompt 上下文模板（PROMPT_CONTEXT_PREFIX）
+15. 自动健康恢复：Hermes Gateway 崩溃后自动重启（HEARTBEAT_*）
 ```
 
 ---

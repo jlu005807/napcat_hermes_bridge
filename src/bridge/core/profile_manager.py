@@ -257,6 +257,19 @@ class HermesProfileManager:
             await self.start(profile)
             return f"已重启 Hermes profile：{profile}"
 
+    async def restart_current_async(self) -> None:
+        """安全重启当前 profile，不返回字符串，适合被 heartbeat 调用。"""
+        if not self.config.manage_hermes_process:
+            return
+        profile = self.current_profile
+        print(f"[HermesProfile] auto-restart triggered for: {profile}")
+        try:
+            await self.stop(profile=profile)
+            await self.start(profile)
+            print(f"[HermesProfile] auto-restart complete: {profile}")
+        except Exception as exc:
+            print(f"[HermesProfile] auto-restart failed: {exc}")
+
     async def switch(self, profile: str) -> str:
         async with self.switch_lock:
             if profile == self.current_profile:
