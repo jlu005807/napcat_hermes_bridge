@@ -67,9 +67,6 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
     """
     config = load_config()
 
-    if not config.hermes_api_key:
-        raise RuntimeError("HERMES_API_KEY 未配置，请复制 .env.example 为 .env 后填写。")
-
     profile_manager: HermesProfileManager | None = None
     config_reloader: ConfigReloader | None = None
     health_server: HealthServer | None = None

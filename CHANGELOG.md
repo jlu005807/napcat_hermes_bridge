@@ -1,46 +1,24 @@
 # Changelog
 
-## 0.5.4-final-polish
+## 0.6.0
 
-最终整理版本。
+与 Hermes Gateway 深度整合，减少重复造轮子。
 
-主要能力：
+### 变更
 
-```text
-1. NapCat / OneBot v11 接入 Hermes
-2. 支持 profile 切换
-3. 支持 /model 模型切换
-4. 支持 /status 精简状态
-5. 支持 /ping 分层连通检查
-6. 支持图片/文件输入输出
-7. OneBot 断线不会重启 Hermes gateway
-8. profile 切换使用 gateway stop + gateway run --replace
-```
+**命令处理简化**
+- `/help`、`/new` 不再由 bridge 拦截处理，直接透传给 Hermes Gateway 原生命令系统
+- `/status` 简化输出，移除脆弱的 runtime_model 正则解析逻辑
+- `/model` 保留拦截（用于本地存储用户模型偏好），同时转发给 Hermes
 
-## 0.5.x
+**Profile 管理优化**
+- `switch()` 不再显式调用 `stop()` — `start()` 内部通过 `hermes gateway run --replace` 直接替换
+- 移除冗余的 stop → start 顺序，减少切换延迟和出错概率
 
-- 增加 `/model`。
-- 支持 Hermes 风格 Model 语法。
-- 精简 `/status` 返回。
-- 管理命令只允许管理员执行，非管理员发送时按普通对话处理。
+**配置增强**
+- 新增 `PROMPT_CONTEXT_PREFIX` 环境变量，支持用户自定义发送给 Hermes 的场景上下文模板
+- 内置默认模板不变，优先使用自定义模板
 
-## 0.4.x
-
-- 修复 Hermes gateway 生命周期问题。
-- 修复 profile 切换时 `Gateway already running` 问题。
-- 增加 gateway stop / run --replace。
-- 增加 .env 热重载。
-
-## 0.3.x
-
-- 增加图片/文件上传处理。
-- 增加 `[[send_image:path]]` 和 `[[send_file:path]]`。
-- 增加 artifact 安全边界。
-
-## 0.2.x
-
-- 增加 Hermes default agent 与具名 profile 切换。
-
-## 0.1.x
-
-- 初始版本，完成 QQ 文本消息到 Hermes 的桥接。
+**文档更新**
+- README 命令说明重构：Bridge 特有命令 / 管理命令 / Hermes 原生命令 三分类
+- 当前功能列表更新

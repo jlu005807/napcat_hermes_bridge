@@ -14,16 +14,18 @@
 ```text
 1. QQ 私聊 / 群聊消息接入 Hermes
 2. 支持 Hermes default agent 和具名 profile 切换
-3. 支持 /model 在当前 profile 内切换 Model
+3. 支持 Hermes 原生 Chat Commands（/model /new /status /help 等，直接透传）
 4. 支持 /ping 分层检查 Bridge / NapCat / Hermes 连通性
-5. 支持 /status 查看精简运行状态
-6. 支持 .env 热重载
-7. 支持用户上传图片/文件，保存到 data/media/incoming
-8. 支持 Hermes 通过 [[send_image:path]] 返回图片
-9. 支持 Hermes 通过 [[send_file:path]] 返回文件
-10. 支持 artifact 安全校验，防止发送 .env、key、pem 等敏感文件
-11. OneBot 断线重连不会重启 Hermes gateway
-12. 切换 profile 时使用 gateway stop + gateway run --replace
+5. 支持 /reloadenv 热重载 .env
+6. 支持 /model 会话内切换模型（bridge 转发 + 本地存偏好）
+7. 支持 .env 热重载
+8. 支持用户上传图片/文件，保存到 data/media/incoming
+9. 支持 Hermes 通过 [[send_image:path]] 返回图片
+10. 支持 Hermes 通过 [[send_file:path]] 返回文件
+11. 支持 artifact 安全校验，防止发送 .env、key、pem 等敏感文件
+12. OneBot 断线重连不会重启 Hermes gateway
+13. 切换 profile 时使用 gateway run --replace，无需先 stop
+14. 支持自定义 prompt 上下文模板（PROMPT_CONTEXT_PREFIX）
 ```
 
 ---
@@ -114,13 +116,11 @@ HERMES_CMD=hermes
 HERMES_HOST=127.0.0.1
 HERMES_PORT=8643
 HERMES_BASE_URL=http://127.0.0.1:8643/v1
-HERMES_API_KEY=change-me-local-dev
 MANAGE_HERMES_PROCESS=true
 
 DEFAULT_PROFILE=default
 ALLOWED_PROFILES=default,senpai,coder,study,research
 DEFAULT_PROFILE_MODEL=hermes-agent
-HERMES_CONVERSATION_PREFIX=qq-main
 
 BOT_QQ=1789598645
 ADMINS=1289406660
@@ -132,11 +132,6 @@ MEDIA_ENABLED=true
 MEDIA_DIR=./data/media
 ARTIFACT_DIR=./data/artifacts
 
-MODEL_SWITCH_ENABLED=true
-MODEL_OPTIONS_DEFAULT=hermes-agent,claude-sonnet-4,zai:glm-5,custom:qwen-2.5,custom,custom:local:qwen-2.5
-MODEL_OPTIONS_SENPAI=hermes-agent,claude-sonnet-4,zai:glm-5,custom:qwen-2.5,custom,custom:local:qwen-2.5
-MODEL_OPTIONS_CODER=hermes-agent,qwen-coder,zai:glm-5,custom:local:qwen-2.5
-```
 
 其中：
 
@@ -167,7 +162,9 @@ python main.py
 
 ## 命令说明
 
-### 普通命令
+### Bridge 特有命令
+
+以下命令由 bridge 自行处理，不经过 Hermes：
 
 ```text
 /ping
@@ -176,10 +173,10 @@ python main.py
 分层检查 Bridge / NapCat / Hermes 是否连通。
 
 ```text
-/status
+/reloadenv
 ```
 
-查看精简运行状态，包括当前 profile、model、conversation、Hermes gateway 和 OneBot 连接状态。
+手动重载 `.env`（仅管理员）。
 
 ### 管理命令
 
@@ -195,34 +192,29 @@ python main.py
 
 查看、切换或重启 Hermes profile。
 
-```text
-/model
-/model <model>
-```
+### Hermes 原生命令（透传）
 
-查看或切换当前 profile 的 Model。
+以下命令不经过 bridge 处理，直接发送给 Hermes Gateway 原生处理：
+
+```text
+/status          - 查看当前运行状态和模型信息
+/model           - 查看或切换模型
+/model <model>   - 设置模型
+/new             - 开启新对话
+/help            - 查看 Hermes 帮助
+```
 
 支持示例：
 
 ```text
-/model claude-sonnet-4
+/model
 /model zai:glm-5
+/model claude-sonnet-4
 /model custom:qwen-2.5
 /model custom
 /model custom:local:qwen-2.5
-```
-
-```text
-/reloadenv
-```
-
-手动重载 `.env`。
-
-```text
 /new
 ```
-
-为当前 profile 开启一个新的 conversation。
 
 ---
 
@@ -309,12 +301,16 @@ Gateway already running (PID xxx)
 ### 4. Model 测试
 
 ```text
-/model
 /model zai:glm-5
 /status
 ```
 
-预期 `/status` 中 model 更新为当前选择的 Model。
+预期：
+
+```text
+1) /model 转发给 Hermes，agent 在会话内原生处理
+2) /status 中 runtime_model 更新为最近检测到的模型
+```
 
 ### 5. 文件发送测试
 

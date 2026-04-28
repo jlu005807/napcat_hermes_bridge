@@ -65,7 +65,6 @@ class HealthServer:
                 "profile": status.current_profile,
                 "managed": status.managed,
                 "hermes_process_running": status.process_running,
-                "conversation": self.profile_manager.get_conversation_name(),
                 "media_enabled": self.config.media_enabled,
                 "media_dir": self.config.media_dir,
                 "artifact_dir": self.config.artifact_dir,

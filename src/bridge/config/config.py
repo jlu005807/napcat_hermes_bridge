@@ -18,14 +18,12 @@ from dotenv import dotenv_values
 
 
 def str_to_bool(value: str | None, default: bool = False) -> bool:
-    """把环境变量字符串转换为 bool。"""
     if value is None or value == "":
         return default
     return str(value).strip().lower() in {"1", "true", "yes", "y", "on"}
 
 
 def split_set(value: str | None) -> set[str]:
-    """把逗号分隔的环境变量转换为 set。支持中文逗号。"""
     if not value:
         return set()
     return {
@@ -36,7 +34,6 @@ def split_set(value: str | None) -> set[str]:
 
 
 def split_list(value: str | None) -> list[str]:
-    """把逗号分隔的环境变量转换为 list，保留顺序并去重。"""
     if not value:
         return []
 
@@ -50,9 +47,6 @@ def split_list(value: str | None) -> list[str]:
             seen.add(item)
 
     return result
-
-
-
 
 
 @dataclass
@@ -78,7 +72,6 @@ class Config:
     hermes_host: str
     hermes_port: int
     hermes_base_url: str
-    hermes_api_key: str
     manage_hermes_process: bool
     hermes_startup_timeout: int
 
@@ -86,10 +79,6 @@ class Config:
     default_profile: str
     default_profile_model: str
     allowed_profiles: set[str]
-    conversation_prefix: str
-
-    # 模型切换
-    model_switch_enabled: bool
 
     # QQ bot
     bot_qq: str
@@ -113,6 +102,9 @@ class Config:
     request_timeout: int
     reject_when_busy: bool
 
+    # 提示词模板
+    prompt_context_prefix: str
+
     # 健康检查
     health_server_enabled: bool
     health_host: str
@@ -130,13 +122,6 @@ class Config:
 
 
 def _read_env_file(env_path: str) -> dict[str, str]:
-    """读取 .env 文件。
-
-    使用 dotenv_values 而不是只用 load_dotenv 的原因：
-    - load_dotenv 会写入 os.environ；
-    - 如果用户从 .env 删除某个变量，os.environ 里的旧值可能仍然存在；
-    - dotenv_values 每次都重新解析文件，更适合热重载。
-    """
     values = dotenv_values(env_path)
     return {
         str(key): str(value)
@@ -146,36 +131,21 @@ def _read_env_file(env_path: str) -> dict[str, str]:
 
 
 def load_config(env_path: str | None = None) -> Config:
-    """从 .env 和进程环境变量读取配置。
-
-    优先级：
-    1. .env 文件中的值；
-    2. 系统环境变量；
-    3. 默认值。
-
-    ENV_FILE 可以指定 .env 文件路径。
-    """
     selected_env_file = env_path or os.getenv("ENV_FILE", ".env")
     env_values = _read_env_file(selected_env_file)
 
     def get(name: str, default: str = "") -> str:
-        """读取配置项，优先使用 .env 中的值。"""
         if name in env_values:
             return str(env_values[name]).strip()
         return str(os.getenv(name, default)).strip()
 
     hermes_host = get("HERMES_HOST", "127.0.0.1")
     hermes_port = int(get("HERMES_PORT", "8643"))
-
     base_url_default = f"http://{hermes_host}:{hermes_port}/v1"
 
     default_profile = get("DEFAULT_PROFILE", "default")
     allowed_profiles = split_set(get("ALLOWED_PROFILES", default_profile))
-
-    # 保证默认 profile 一定在允许列表中
     allowed_profiles.add(default_profile)
-
-    model_switch_enabled = str_to_bool(get("MODEL_SWITCH_ENABLED", "true"), True)
 
     return Config(
         env_file=get("ENV_FILE", selected_env_file),
@@ -189,16 +159,12 @@ def load_config(env_path: str | None = None) -> Config:
         hermes_host=hermes_host,
         hermes_port=hermes_port,
         hermes_base_url=get("HERMES_BASE_URL", base_url_default).rstrip("/"),
-        hermes_api_key=get("HERMES_API_KEY", ""),
         manage_hermes_process=str_to_bool(get("MANAGE_HERMES_PROCESS", "true"), True),
         hermes_startup_timeout=int(get("HERMES_STARTUP_TIMEOUT", "30")),
 
         default_profile=default_profile,
         default_profile_model=get("DEFAULT_PROFILE_MODEL", "hermes-agent"),
         allowed_profiles=allowed_profiles,
-        conversation_prefix=get("HERMES_CONVERSATION_PREFIX", "qq-main"),
-
-        model_switch_enabled=model_switch_enabled,
 
         bot_qq=get("BOT_QQ", ""),
         bot_name=get("BOT_NAME", "HermesQQ"),
@@ -217,6 +183,8 @@ def load_config(env_path: str | None = None) -> Config:
         send_interval_ms=max(0, int(get("SEND_INTERVAL_MS", "600"))),
         request_timeout=max(10, int(get("REQUEST_TIMEOUT", "180"))),
         reject_when_busy=str_to_bool(get("REJECT_WHEN_BUSY", "true"), True),
+
+        prompt_context_prefix=get("PROMPT_CONTEXT_PREFIX", ""),
 
         health_server_enabled=str_to_bool(get("HEALTH_SERVER_ENABLED", "true"), True),
         health_host=get("HEALTH_HOST", "127.0.0.1"),
@@ -246,10 +214,6 @@ def load_config(env_path: str | None = None) -> Config:
 
 
 def apply_config_update(target: Config, source: Config) -> list[str]:
-    """把新的配置原地应用到旧 Config 对象。
-
-    返回发生变化的字段名列表。
-    """
     changed: list[str] = []
 
     for item in fields(Config):
@@ -264,12 +228,6 @@ def apply_config_update(target: Config, source: Config) -> list[str]:
 
 
 def public_config_snapshot(config: Config) -> dict[str, Any]:
-    """生成可展示的配置快照。
-
-    注意：这里会隐藏 token / key，避免 /status 泄露敏感信息。
-    """
-    hidden = "***" if config.hermes_api_key else ""
-
     return {
         "env_file": config.env_file,
         "env_reload_enabled": config.env_reload_enabled,
@@ -277,11 +235,9 @@ def public_config_snapshot(config: Config) -> dict[str, Any]:
         "onebot_ws_url": config.onebot_ws_url,
         "onebot_access_token": "***" if config.onebot_access_token else "",
         "hermes_base_url": config.hermes_base_url,
-        "hermes_api_key": hidden,
         "manage_hermes_process": config.manage_hermes_process,
         "default_profile": config.default_profile,
         "allowed_profiles": sorted(config.allowed_profiles),
-        "model_switch_enabled": config.model_switch_enabled,
         "bot_name": config.bot_name,
         "bot_qq": config.bot_qq,
         "require_mention": config.require_mention,

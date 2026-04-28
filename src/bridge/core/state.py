@@ -1,14 +1,17 @@
 """
 状态持久化模块。
 
-这里保存两类状态：
-1. 当前正在使用的 Hermes profile。
-2. 每个 profile 的 conversation 版本号，用于 /new 重置会话。
+保存：
+1. 当前 Hermes profile
+2. Per-conversation 的 previous_response_id（维持会话连续性）
+3. Per-user 的 model 偏好
+4. 运行时模型缓存（从 Hermes 回复中解析的最近已知模型）
 """
 
 from __future__ import annotations
 
 import json
+from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -17,81 +20,127 @@ class StateStore:
 
     def __init__(self, path: str = "data/state.json"):
         self.path = Path(path)
-        self.data: dict = {
+        self.data: dict = self._empty_state()
+
+    @staticmethod
+    def _empty_state() -> dict:
+        return {
             "current_profile": None,
-            "conversation_versions": {},
-            "active_models": {},
+            "conversation_states": {},
+            "user_models": {},
+            "runtime_models": {},
         }
 
-    async def load(self) -> None:
-        """读取状态文件。文件不存在时自动创建。"""
-        self.path.parent.mkdir(parents=True, exist_ok=True)
+    def _normalize_loaded_state(self, loaded: dict) -> dict:
+        """加载时向后兼容迁移旧格式。"""
+        normalized = self._empty_state()
+        if not isinstance(loaded, dict):
+            return normalized
 
+        normalized["current_profile"] = loaded.get("current_profile")
+
+        # 新字段
+        conversation_states = loaded.get("conversation_states")
+        if isinstance(conversation_states, dict):
+            normalized["conversation_states"] = conversation_states
+
+        runtime_models = loaded.get("runtime_models")
+        if isinstance(runtime_models, dict):
+            normalized["runtime_models"] = runtime_models
+
+        user_models = loaded.get("user_models")
+        if isinstance(user_models, dict):
+            normalized["user_models"] = user_models
+
+        # 旧字段不再迁移（api_models、active_models、conversation_versions 均废弃）
+        return normalized
+
+    async def load(self) -> None:
+        self.path.parent.mkdir(parents=True, exist_ok=True)
         if not self.path.exists():
             await self.save()
             return
-
         try:
-            self.data = json.loads(self.path.read_text("utf-8"))
+            loaded = json.loads(self.path.read_text("utf-8"))
+            self.data = self._normalize_loaded_state(loaded)
         except Exception:
-            # 状态文件损坏时，不让程序直接崩溃，而是重新初始化
-            self.data = {
-                "current_profile": None,
-                "conversation_versions": {},
-                "active_models": {},
-            }
+            self.data = self._empty_state()
             await self.save()
 
     async def save(self) -> None:
-        """写入状态文件。"""
         self.path.parent.mkdir(parents=True, exist_ok=True)
         self.path.write_text(
             json.dumps(self.data, ensure_ascii=False, indent=2),
             "utf-8",
         )
 
+    # ---- profile ----
+
     def get_current_profile(self, default_profile: str) -> str:
-        """获取当前 profile。"""
         return self.data.get("current_profile") or default_profile
 
     async def set_current_profile(self, profile: str) -> None:
-        """设置当前 profile。"""
         self.data["current_profile"] = profile
         await self.save()
 
-    def get_conversation_version(self, profile: str) -> int:
-        """获取某个 profile 的 conversation 版本号。"""
-        versions = self.data.setdefault("conversation_versions", {})
-        return int(versions.get(profile, 0))
+    # ---- conversation state (per user/group) ----
 
-    def get_conversation_name(self, prefix: str, profile: str) -> str:
-        """生成 Hermes conversation 名称。"""
-        version = self.get_conversation_version(profile)
-        return f"{prefix}-{profile}-v{version}"
-
-    async def bump_conversation(self, profile: str) -> int:
-        """递增 conversation 版本号，相当于开启新会话。"""
-        versions = self.data.setdefault("conversation_versions", {})
-        new_version = int(versions.get(profile, 0)) + 1
-        versions[profile] = new_version
-        await self.save()
-        return new_version
-
-
-    def get_active_model(self, profile: str) -> str | None:
-        """获取某个 profile 当前选中的模型。"""
-        models = self.data.setdefault("active_models", {})
-        value = models.get(profile)
+    def get_previous_response_id(self, conv_key: str) -> str | None:
+        """获取某个 conversation 的上次 response_id。"""
+        states = self.data.setdefault("conversation_states", {})
+        value = states.get(conv_key)
         return str(value) if value else None
 
-    async def set_active_model(self, profile: str, model: str) -> None:
-        """设置某个 profile 当前选中的模型。"""
-        models = self.data.setdefault("active_models", {})
-        models[profile] = model
+    async def set_previous_response_id(self, conv_key: str, response_id: str | None) -> None:
+        """设置某个 conversation 的上次 response_id。"""
+        states = self.data.setdefault("conversation_states", {})
+        if response_id:
+            states[conv_key] = response_id
+        else:
+            states.pop(conv_key, None)
         await self.save()
 
-    async def clear_active_model(self, profile: str) -> None:
-        """清除某个 profile 当前选中的模型。"""
-        models = self.data.setdefault("active_models", {})
-        models.pop(profile, None)
+    async def clear_conversation(self, conv_key: str) -> None:
+        """清除某个 conversation 状态（/new 命令）。"""
+        states = self.data.setdefault("conversation_states", {})
+        states.pop(conv_key, None)
+        await self.save()
+
+    # ---- runtime model ----
+
+    def get_runtime_model(self, profile: str) -> dict[str, str] | None:
+        runtime_models = self.data.setdefault("runtime_models", {})
+        value = runtime_models.get(profile)
+        return value if isinstance(value, dict) else None
+
+    async def set_runtime_model(
+        self,
+        profile: str,
+        last_known: str,
+        source: str,
+        updated_at: str | None = None,
+    ) -> None:
+        runtime_models = self.data.setdefault("runtime_models", {})
+        runtime_models[profile] = {
+            "last_known": (last_known or "").strip(),
+            "source": (source or "hermes_native").strip() or "hermes_native",
+            "updated_at": updated_at or datetime.now(timezone.utc).isoformat(),
+        }
+        await self.save()
+
+    # ---- per-user model preference ----
+
+    def get_user_model(self, conv_key: str) -> str | None:
+        """获取某个 conversation 的模型偏好。"""
+        models = self.data.setdefault("user_models", {})
+        value = models.get(conv_key)
+        return str(value) if value else None
+
+    async def set_user_model(self, conv_key: str, model: str | None) -> None:
+        """设置或清除某个 conversation 的模型偏好。"""
+        models = self.data.setdefault("user_models", {})
+        if model:
+            models[conv_key] = model
+        else:
+            models.pop(conv_key, None)
         await self.save()
