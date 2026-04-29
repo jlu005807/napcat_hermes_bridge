@@ -27,6 +27,9 @@
 13. 切换 profile 时使用 gateway run --replace，无需先 stop
 14. 支持自定义 prompt 上下文模板（PROMPT_CONTEXT_PREFIX）
 15. 自动健康恢复：Hermes Gateway 崩溃后自动重启（HEARTBEAT_*）
+16. 支持 Hermes API Key 鉴权（HERMES_API_KEY -> Authorization Bearer）
+17. MessageRouter 内置 message_id 去重 + 机器人自消息过滤，降低回环导致的会话翻倍
+18. 非托管模式（MANAGE_HERMES_PROCESS=false）下 bridge 不会 stop 外部 Hermes 进程
 ```
 
 ---
@@ -100,6 +103,8 @@ Token: 留空或自行设置
 
 如果设置了 Token，需要和 `.env` 的 `ONEBOT_ACCESS_TOKEN` 保持一致。
 
+注意：如果 NapCat 同时启用了 `httpServers` 和 `websocketServers`，请优先使用 `websocketServers` 对应的 token。两者不一致会导致 bridge 连接后立刻鉴权失败并反复重连。
+
 ### 3. 配置 `.env`
 
 ```bash
@@ -111,13 +116,14 @@ nano .env
 
 ```env
 ONEBOT_WS_URL=ws://127.0.0.1:3001
-ONEBOT_ACCESS_TOKEN=
+ONEBOT_ACCESS_TOKEN=***
 
 HERMES_CMD=hermes
 HERMES_HOST=127.0.0.1
 HERMES_PORT=8643
 HERMES_BASE_URL=http://127.0.0.1:8643/v1
-MANAGE_HERMES_PROCESS=true
+HERMES_API_KEY=***   # 与 Hermes 侧 API_SERVER_KEY 保持一致
+MANAGE_HERMES_PROCESS=false
 
 DEFAULT_PROFILE=default
 ALLOWED_PROFILES=default,senpai,coder,study,research
@@ -132,7 +138,7 @@ KEYWORDS=hermes,赫尔墨斯,小助手
 MEDIA_ENABLED=true
 MEDIA_DIR=./data/media
 ARTIFACT_DIR=./data/artifacts
-
+```
 
 其中：
 
@@ -288,7 +294,6 @@ QQ 私聊机器人：
 切换 profile 时日志应类似：
 
 ```text
-[HermesProfile] stop command: hermes gateway stop
 [HermesProfile] command: hermes -p senpai gateway run --replace
 [HermesProfile] profile ready: senpai
 ```
@@ -397,18 +402,20 @@ git push -u origin main
 ## 注意事项
 
 1. `.env` 不要提交到 GitHub。
-2. 如果切换 profile 失败，先手动执行：
+2. 推荐 `MANAGE_HERMES_PROCESS=false`（Hermes 由你手动托管，bridge 只调用 API）。
+
+3. 如果切换 profile 失败，且你使用的是托管模式（`MANAGE_HERMES_PROCESS=true`），可手动执行：
 
 ```bash
 hermes gateway stop
 hermes -p senpai gateway stop
 ```
 
-3. 如果 `/ping` 中 Hermes 失败，检查：
+4. 如果 `/ping` 中 Hermes 失败，检查：
 
 ```bash
 curl http://127.0.0.1:8643/v1/models \
-  -H "Authorization: Bearer change-me-local-dev"
+  -H "Authorization: Bearer your_hermes_api_key"
 ```
 
-4. 如果 `/ping` 中 NapCat 失败，检查 NapCat OneBot WebSocket 和 Token。
+5. 如果 `/ping` 中 NapCat 失败，检查 NapCat OneBot WebSocket 和 Token。

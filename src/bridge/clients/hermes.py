@@ -48,7 +48,10 @@ class HermesClient:
             self._client = None
 
     def _headers(self) -> dict[str, str]:
-        return {"Content-Type": "application/json"}
+        headers = {"Content-Type": "application/json"}
+        if self.config.hermes_api_key:
+            headers["Authorization"] = f"Bearer {self.config.hermes_api_key}"
+        return headers
 
     async def ping(self) -> tuple[bool, str]:
         """检查 bridge -> Hermes API Server 是否可用。"""

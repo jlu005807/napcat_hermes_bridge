@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+from collections import deque
 from typing import Any
 
 from bridge.media.artifact_parser import parse_artifact_directives
@@ -60,6 +61,10 @@ class MessageRouter:
 
         self.ask_lock = asyncio.Lock()
 
+        # 最近消息去重，避免 OneBot 重投/回环导致重复处理
+        self._recent_message_ids: deque[str] = deque(maxlen=2048)
+        self._recent_message_id_set: set[str] = set()
+
     async def handle(self, event: dict[str, Any]) -> None:
         message_type = event.get("message_type")
         if message_type not in {"private", "group"}:
@@ -71,6 +76,25 @@ class MessageRouter:
 
         user_id = str(event.get("user_id", ""))
         group_id = str(event.get("group_id", ""))
+
+        # 过滤机器人自身消息，避免回环
+        bot_qq = str(self.config.bot_qq or self.onebot.self_id or "")
+        if bot_qq and user_id == bot_qq:
+            return
+
+        # 基于 message_id 去重，避免重复投递造成会话/消息翻倍
+        message_id_raw = event.get("message_id")
+        if message_id_raw is not None:
+            message_id = str(message_id_raw)
+            if message_id in self._recent_message_id_set:
+                return
+
+            if len(self._recent_message_ids) == self._recent_message_ids.maxlen:
+                old = self._recent_message_ids[0]
+                self._recent_message_id_set.discard(old)
+
+            self._recent_message_ids.append(message_id)
+            self._recent_message_id_set.add(message_id)
 
         if not self._allowed(user_id, group_id, message_type):
             return

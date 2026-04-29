@@ -72,6 +72,7 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
     config_reloader: ConfigReloader | None = None
     health_server: HealthServer | None = None
     heartbeat: HermesHeartbeat | None = None
+    hermes: HermesClient | None = None
 
     try:
         state = StateStore()
@@ -101,6 +102,7 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
                 check_interval=config.heartbeat_interval,
                 failure_threshold=config.heartbeat_failure_threshold,
                 restart_callback=profile_manager.restart_current_async,
+                api_key=config.hermes_api_key,
             )
             await heartbeat.start()
         else:

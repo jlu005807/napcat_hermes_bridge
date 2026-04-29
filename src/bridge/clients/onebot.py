@@ -53,15 +53,7 @@ class OneBotClient:
         self.ws = await self.session.ws_connect(self.ws_url, headers=headers)
 
         print(f"[OneBot] connected: {self.ws_url}")
-
-        # 尝试获取登录账号信息，失败不影响主流程
-        try:
-            info = await self.get_login_info()
-            if info and info.get("user_id"):
-                self.self_id = str(info["user_id"])
-                print(f"[OneBot] self_id: {self.self_id}")
-        except Exception as exc:
-            print(f"[OneBot] get_login_info failed: {exc}")
+        print("[OneBot] waiting for first event to learn self_id...")
 
     async def close(self) -> None:
         """关闭 WebSocket、HTTP session，并取消未完成的消息任务。"""
@@ -109,6 +101,8 @@ class OneBotClient:
         try:
             await self.ws.send_str(json.dumps(payload, ensure_ascii=False))
             return await asyncio.wait_for(future, timeout=timeout)
+        except asyncio.TimeoutError as exc:
+            raise TimeoutError(f"OneBot action timeout: action={action}, echo={echo}") from exc
         finally:
             self.pending.pop(echo, None)
 
@@ -290,28 +284,35 @@ class OneBotClient:
             raise RuntimeError("OneBot WebSocket not connected")
 
         async for msg in self.ws:
-            if msg.type != aiohttp.WSMsgType.TEXT:
+            if msg.type == aiohttp.WSMsgType.TEXT:
+                try:
+                    data = json.loads(msg.data)
+                except Exception:
+                    print(f"[OneBot] invalid json: {msg.data}")
+                    continue
+
+                if data.get("self_id") and not self.self_id:
+                    self.self_id = str(data["self_id"])
+                    print(f"[OneBot] self_id: {self.self_id}")
+
+                echo = data.get("echo")
+                if echo and echo in self.pending:
+                    future = self.pending[echo]
+                    if not future.done():
+                        if data.get("status") == "ok":
+                            future.set_result(data.get("data"))
+                        else:
+                            future.set_exception(RuntimeError(data))
+                    continue
+
+                if data.get("post_type") == "message":
+                    task = asyncio.create_task(handler(data))
+                    self._track_handler_task(task)
                 continue
 
-            try:
-                data = json.loads(msg.data)
-            except Exception:
-                print(f"[OneBot] invalid json: {msg.data}")
-                continue
+            if msg.type in {aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR}:
+                print(f"[OneBot] websocket closed: type={msg.type}, data={msg.data}, extra={msg.extra}")
+                break
 
-            if data.get("self_id") and not self.self_id:
-                self.self_id = str(data["self_id"])
-
-            echo = data.get("echo")
-            if echo and echo in self.pending:
-                future = self.pending[echo]
-                if not future.done():
-                    if data.get("status") == "ok":
-                        future.set_result(data.get("data"))
-                    else:
-                        future.set_exception(RuntimeError(data))
-                continue
-
-            if data.get("post_type") == "message":
-                task = asyncio.create_task(handler(data))
-                self._track_handler_task(task)
+        if self.ws:
+            print(f"[OneBot] listen loop ended: close_code={self.ws.close_code}")

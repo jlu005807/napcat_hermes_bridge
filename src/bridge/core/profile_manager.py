@@ -208,6 +208,8 @@ class HermesProfileManager:
         env["API_SERVER_ENABLED"] = "true"
         env["API_SERVER_HOST"] = self.config.hermes_host
         env["API_SERVER_PORT"] = str(self.config.hermes_port)
+        if self.config.hermes_api_key:
+            env["API_SERVER_KEY"] = self.config.hermes_api_key
 
         cmd = self._build_gateway_run_command(profile)
         print(f"[HermesProfile] starting profile: {profile}")
@@ -248,6 +250,11 @@ class HermesProfileManager:
                 await self.process.wait()
 
         self.process = None
+
+        # 非托管模式下，不应由 bridge 停止外部 Hermes 服务
+        if not self.config.manage_hermes_process:
+            return
+
         await self._stop_gateway_cli(target_profile)
 
     async def restart(self) -> str:
@@ -315,8 +322,12 @@ class HermesProfileManager:
 
         for _ in range(attempts):
             try:
+                headers = {}
+                if self.config.hermes_api_key:
+                    headers["Authorization"] = f"Bearer {self.config.hermes_api_key}"
+
                 async with httpx.AsyncClient(timeout=2) as client:
-                    resp = await client.get(url)
+                    resp = await client.get(url, headers=headers)
 
                 if resp.status_code == 200:
                     return

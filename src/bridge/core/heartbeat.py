@@ -27,11 +27,13 @@ class HermesHeartbeat:
         check_interval: int,
         failure_threshold: int,
         restart_callback,
+        api_key: str = "",
     ):
         self.base_url = base_url.rstrip("/")
         self.health_url = f"{self.base_url}/models"
         self.check_interval = check_interval
         self.failure_threshold = failure_threshold
+        self.api_key = api_key
 
         # restart_callback 是一个 async callable，负责重启当前 profile
         self.restart_callback = restart_callback
@@ -78,8 +80,12 @@ class HermesHeartbeat:
 
     async def _check_once(self) -> None:
         try:
+            headers = {}
+            if self.api_key:
+                headers["Authorization"] = f"Bearer {self.api_key}"
+
             async with httpx.AsyncClient(timeout=5) as client:
-                resp = await client.get(self.health_url)
+                resp = await client.get(self.health_url, headers=headers)
 
             if resp.status_code == 200:
                 if self._consecutive_failures > 0:
@@ -87,6 +93,9 @@ class HermesHeartbeat:
                         "[Heartbeat] recovered after %d failure(s)",
                         self._consecutive_failures,
                     )
+                self._consecutive_failures = 0
+            elif resp.status_code in {401, 403}:
+                logger.warning("[Heartbeat] auth failed HTTP %d; check HERMES_API_KEY", resp.status_code)
                 self._consecutive_failures = 0
             else:
                 self._consecutive_failures += 1

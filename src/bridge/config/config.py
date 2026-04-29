@@ -72,6 +72,7 @@ class Config:
     hermes_host: str
     hermes_port: int
     hermes_base_url: str
+    hermes_api_key: str
     manage_hermes_process: bool
     hermes_startup_timeout: int
 
@@ -164,6 +165,7 @@ def load_config(env_path: str | None = None) -> Config:
         hermes_host=hermes_host,
         hermes_port=hermes_port,
         hermes_base_url=get("HERMES_BASE_URL", base_url_default).rstrip("/"),
+        hermes_api_key=get("HERMES_API_KEY", ""),
         manage_hermes_process=str_to_bool(get("MANAGE_HERMES_PROCESS", "true"), True),
         hermes_startup_timeout=int(get("HERMES_STARTUP_TIMEOUT", "30")),
 
@@ -244,6 +246,7 @@ def public_config_snapshot(config: Config) -> dict[str, Any]:
         "onebot_ws_url": config.onebot_ws_url,
         "onebot_access_token": "***" if config.onebot_access_token else "",
         "hermes_base_url": config.hermes_base_url,
+        "hermes_api_key": "***" if config.hermes_api_key else "",
         "manage_hermes_process": config.manage_hermes_process,
         "default_profile": config.default_profile,
         "allowed_profiles": sorted(config.allowed_profiles),

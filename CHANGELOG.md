@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.6.2
+
+- 修复 OneBot 启动时序问题：`connect()` 不再立即调用 `get_login_info`，改为在 `listen()` 首个事件中学习 `self_id`，避免 action 响应超时导致的假断线重连。
+- 增强 OneBot 可观测性：新增 websocket 关闭日志与 action 超时错误上下文（含 action/echo）。
+- 新增 Hermes API Key 全链路支持：
+  - `.env` 新增 `HERMES_API_KEY`
+  - Hermes HTTP 请求自动携带 `Authorization: Bearer ...`
+  - `wait_ready` 与 heartbeat 健康检查均携带鉴权头
+- 修复 heartbeat 误判：遇到 401/403 不再累计为网关宕机失败次数。
+- 修复非托管模式语义：`MANAGE_HERMES_PROCESS=false` 时 bridge 不再执行 `hermes gateway stop`。
+- 增加消息去重与回环抑制：基于 `message_id` 最近窗口去重，并过滤机器人自消息。
+- 修复异常路径稳定性：`app.py` 中 `hermes` 变量未初始化风险。
+- 文档更新：README/.env.example 补充 token 对齐、`HERMES_API_KEY`、非托管模式建议与排障说明。
+
 ## 0.6.1
 
 - **新增自动健康恢复**：HermesHeartbeat 模块周期性检查 Gateway 存活，连续 N 次失败后自动重启当前 profile
