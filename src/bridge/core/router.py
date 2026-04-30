@@ -11,20 +11,19 @@
 from __future__ import annotations
 
 import asyncio
-import re
 from collections import deque
 from typing import Any
 
-from bridge.media.artifact_parser import parse_artifact_directives
-from bridge.media.artifact_sender import ArtifactSender
+from bridge.clients.hermes import HermesClient
+from bridge.clients.onebot import OneBotClient
 from bridge.config.config import Config
 from bridge.config.reloader import ConfigReloader
-from bridge.utils.formatter import clean_reply, split_long_text
-from bridge.clients.hermes import HermesClient
-from bridge.media.manager import MediaManager
 from bridge.core.message_parser import extract_text, is_at_bot, is_command, parse_command
-from bridge.clients.onebot import OneBotClient
 from bridge.core.profile_manager import HermesProfileManager
+from bridge.media.artifact_parser import parse_artifact_directives
+from bridge.media.artifact_sender import ArtifactSender
+from bridge.media.manager import MediaManager
+from bridge.utils.formatter import clean_reply, split_long_text
 
 
 class MessageRouter:
@@ -366,9 +365,7 @@ class MessageRouter:
             return ""
         return f"{media_prompt}\n\n"
 
-    def _build_prompt(
-        self, event: dict[str, Any], text: str, media_prompt: str = ""
-    ) -> str:
+    def _build_prompt(self, event: dict[str, Any], text: str, media_prompt: str = "") -> str:
         message_type = event.get("message_type")
         user_id = str(event.get("user_id", ""))
         group_id = str(event.get("group_id", ""))

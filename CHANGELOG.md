@@ -1,5 +1,15 @@
 # Changelog
 
+## 0.6.5
+
+- 新增一键工程化检查脚本：
+  - `scripts/check.sh`（Linux/WSL）
+  - `scripts/check.ps1`（Windows PowerShell）
+  - 包含 ruff/black/compileall/unittest 全流程检查。
+- 新增 GitHub Actions：`.github/workflows/ci.yml`（lint + test + compile）。
+- 新增 Windows 原生配置样例：`.env.windows.example`。
+- README 增补工程化检查与 Windows 配置指引。
+
 ## 0.6.4
 
 - 全局清理命令体系：移除 `/status`，统一以 `/ping` 作为连通性检查入口。

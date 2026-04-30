@@ -15,15 +15,15 @@ from __future__ import annotations
 import asyncio
 import signal
 
-from bridge.config.config import load_config
-from bridge.config.reloader import ConfigReloader
-from bridge.server.health import HealthServer, start_health_server
-from bridge.core.heartbeat import HermesHeartbeat
 from bridge.clients.hermes import HermesClient
 from bridge.clients.onebot import OneBotClient
+from bridge.config.config import load_config
+from bridge.config.reloader import ConfigReloader
+from bridge.core.heartbeat import HermesHeartbeat
 from bridge.core.profile_manager import HermesProfileManager
 from bridge.core.router import MessageRouter
 from bridge.core.state import StateStore
+from bridge.server.health import HealthServer, start_health_server
 
 
 async def run_onebot_connection(

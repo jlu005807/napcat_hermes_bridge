@@ -107,6 +107,7 @@ KEYWORDS=hermes,赫尔墨斯,小助手
 1. 推荐部署方式
    - 首选：WSL 内运行 NapCat + Hermes + bridge（最稳定）
    - 次选：Windows 原生 Python 运行 bridge，Hermes/NapCat 保持同机可达
+   - Windows 可直接从 `.env.windows.example` 复制生成 `.env`
 
 2. 子进程命令兼容
    - `HERMES_CMD` 支持 Windows 路径（例如 `C:\\Users\\me\\AppData\\Local\\Programs\\hermes\\hermes.exe`）
@@ -123,6 +124,18 @@ KEYWORDS=hermes,赫尔墨斯,小助手
 ```bash
 python3 -m compileall -q src tests main.py
 python3 -m unittest discover -s tests -v
+```
+
+一键工程化检查：
+
+```bash
+bash scripts/check.sh
+```
+
+Windows PowerShell：
+
+```powershell
+./scripts/check.ps1
 ```
 
 若缺依赖请先安装 `requirements.txt`。

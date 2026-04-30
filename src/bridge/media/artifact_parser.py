@@ -14,7 +14,6 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-
 DIRECTIVE_PATTERN = re.compile(
     r"\[\[\s*(send_image|send_file)\s*:\s*([^\]]+?)\s*\]\]",
     re.IGNORECASE,

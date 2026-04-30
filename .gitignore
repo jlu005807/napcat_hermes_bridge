@@ -27,6 +27,7 @@ ENV/
 *.env
 *.env.*
 !*.env.example
+!.env.windows.example
 
 # 常见密钥/凭据
 *.pem

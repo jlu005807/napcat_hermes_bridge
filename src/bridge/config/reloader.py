@@ -16,13 +16,11 @@
 from __future__ import annotations
 
 import asyncio
-import time
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Awaitable, Callable
 
 from bridge.config.config import Config, apply_config_update, load_config
-
 
 RESTART_SUGGESTED_FIELDS = {
     "onebot_ws_url",
@@ -155,8 +153,7 @@ class ConfigReloader:
                 result = await self.reload_now()
                 if result.ok and result.changed_fields:
                     print(
-                        "[ConfigReloader] hot reloaded fields: "
-                        + ", ".join(result.changed_fields)
+                        "[ConfigReloader] hot reloaded fields: " + ", ".join(result.changed_fields)
                     )
 
     def _get_env_mtime(self) -> float | None:
@@ -179,7 +176,8 @@ class ConfigReloader:
 
         if "default_profile" in changed:
             warnings.append(
-                "DEFAULT_PROFILE 已更新，但不会自动切换当前 profile；如需切换请使用 /profile use <name>。"
+                "DEFAULT_PROFILE 已更新，但不会自动切换当前 profile；"
+                "如需切换请使用 /profile use <name>。"
             )
 
         return warnings

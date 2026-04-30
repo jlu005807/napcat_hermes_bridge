@@ -18,9 +18,9 @@ from __future__ import annotations
 from pathlib import Path
 from typing import Any
 
-from bridge.media.artifact_parser import ArtifactDirective
-from bridge.config.config import Config
 from bridge.clients.onebot import OneBotClient
+from bridge.config.config import Config
+from bridge.media.artifact_parser import ArtifactDirective
 from bridge.utils.security import safe_join, validate_existing_file
 
 
@@ -72,7 +72,9 @@ class ArtifactSender:
                     results.append(f"⚠️ 未知 artifact 指令：{directive.kind}")
 
             except Exception as exc:
-                results.append(f"❌ artifact 发送失败：{directive.kind}:{directive.path}，原因：{exc}")
+                results.append(
+                    f"❌ artifact 发送失败：{directive.kind}:{directive.path}，" f"原因：{exc}"
+                )
 
         return results
 

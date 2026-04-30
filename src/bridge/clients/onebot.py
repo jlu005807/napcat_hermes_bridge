@@ -18,7 +18,8 @@ from __future__ import annotations
 import asyncio
 import json
 import uuid
-from typing import Any, Awaitable, Callable
+from collections.abc import Awaitable, Callable
+from typing import Any
 
 import aiohttp
 
@@ -310,8 +311,15 @@ class OneBotClient:
                     self._track_handler_task(task)
                 continue
 
-            if msg.type in {aiohttp.WSMsgType.CLOSE, aiohttp.WSMsgType.CLOSED, aiohttp.WSMsgType.ERROR}:
-                print(f"[OneBot] websocket closed: type={msg.type}, data={msg.data}, extra={msg.extra}")
+            if msg.type in {
+                aiohttp.WSMsgType.CLOSE,
+                aiohttp.WSMsgType.CLOSED,
+                aiohttp.WSMsgType.ERROR,
+            }:
+                print(
+                    "[OneBot] websocket closed: "
+                    f"type={msg.type}, data={msg.data}, extra={msg.extra}"
+                )
                 break
 
         if self.ws:

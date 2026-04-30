@@ -95,7 +95,10 @@ class HermesHeartbeat:
                     )
                 self._consecutive_failures = 0
             elif resp.status_code in {401, 403}:
-                logger.warning("[Heartbeat] auth failed HTTP %d; check HERMES_API_KEY", resp.status_code)
+                logger.warning(
+                    "[Heartbeat] auth failed HTTP %d; check HERMES_API_KEY",
+                    resp.status_code,
+                )
                 self._consecutive_failures = 0
             else:
                 self._consecutive_failures += 1

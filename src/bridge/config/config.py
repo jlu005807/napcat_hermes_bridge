@@ -26,11 +26,7 @@ def str_to_bool(value: str | None, default: bool = False) -> bool:
 def split_set(value: str | None) -> set[str]:
     if not value:
         return set()
-    return {
-        item.strip()
-        for item in str(value).replace("，", ",").split(",")
-        if item.strip()
-    }
+    return {item.strip() for item in str(value).replace("，", ",").split(",") if item.strip()}
 
 
 def split_list(value: str | None) -> list[str]:
@@ -128,11 +124,7 @@ class Config:
 
 def _read_env_file(env_path: str) -> dict[str, str]:
     values = dotenv_values(env_path)
-    return {
-        str(key): str(value)
-        for key, value in values.items()
-        if key and value is not None
-    }
+    return {str(key): str(value) for key, value in values.items() if key and value is not None}
 
 
 def load_config(env_path: str | None = None) -> Config:
@@ -156,10 +148,8 @@ def load_config(env_path: str | None = None) -> Config:
         env_file=get("ENV_FILE", selected_env_file),
         env_reload_enabled=str_to_bool(get("ENV_RELOAD_ENABLED", "true"), True),
         env_reload_interval=max(1, int(get("ENV_RELOAD_INTERVAL", "3"))),
-
         onebot_ws_url=get("ONEBOT_WS_URL", "ws://127.0.0.1:3001"),
         onebot_access_token=get("ONEBOT_ACCESS_TOKEN", ""),
-
         hermes_cmd=get("HERMES_CMD", "hermes"),
         hermes_host=hermes_host,
         hermes_port=hermes_port,
@@ -167,38 +157,29 @@ def load_config(env_path: str | None = None) -> Config:
         hermes_api_key=get("HERMES_API_KEY", ""),
         manage_hermes_process=str_to_bool(get("MANAGE_HERMES_PROCESS", "true"), True),
         hermes_startup_timeout=int(get("HERMES_STARTUP_TIMEOUT", "30")),
-
         default_profile=default_profile,
         allowed_profiles=allowed_profiles,
-
         bot_qq=get("BOT_QQ", ""),
         bot_name=get("BOT_NAME", "HermesQQ"),
-
         admins=split_set(get("ADMINS", "")),
         allowed_users=split_set(get("ALLOWED_USERS", "")),
         allowed_groups=split_set(get("ALLOWED_GROUPS", "")),
         blocked_users=split_set(get("BLOCKED_USERS", "")),
-
         require_mention=str_to_bool(get("REQUIRE_MENTION", "true"), True),
         keywords=split_set(get("KEYWORDS", "hermes,赫尔墨斯,小助手")),
         private_chat_enabled=str_to_bool(get("PRIVATE_CHAT_ENABLED", "true"), True),
         group_chat_enabled=str_to_bool(get("GROUP_CHAT_ENABLED", "true"), True),
-
         max_reply_length=max(200, int(get("MAX_REPLY_LENGTH", "1200"))),
         send_interval_ms=max(0, int(get("SEND_INTERVAL_MS", "600"))),
         request_timeout=max(10, int(get("REQUEST_TIMEOUT", "180"))),
         reject_when_busy=str_to_bool(get("REJECT_WHEN_BUSY", "true"), True),
-
         prompt_context_prefix=get("PROMPT_CONTEXT_PREFIX", ""),
-
         health_server_enabled=str_to_bool(get("HEALTH_SERVER_ENABLED", "true"), True),
         health_host=get("HEALTH_HOST", "127.0.0.1"),
         health_port=int(get("HEALTH_PORT", "8303")),
-
         heartbeat_enabled=str_to_bool(get("HEARTBEAT_ENABLED", "true"), True),
         heartbeat_interval=max(10, int(get("HEARTBEAT_INTERVAL", "30"))),
         heartbeat_failure_threshold=max(1, int(get("HEARTBEAT_FAILURE_THRESHOLD", "3"))),
-
         media_enabled=str_to_bool(get("MEDIA_ENABLED", "true"), True),
         media_dir=get("MEDIA_DIR", "./data/media"),
         artifact_dir=get("ARTIFACT_DIR", "./data/artifacts"),

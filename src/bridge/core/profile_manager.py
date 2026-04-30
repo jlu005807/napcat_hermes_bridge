@@ -1,4 +1,3 @@
-
 """
 Hermes Profile 管理器。
 
@@ -152,10 +151,10 @@ class HermesProfileManager:
         )
         try:
             stdout_raw, stderr_raw = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-        except asyncio.TimeoutError:
+        except asyncio.TimeoutError as exc:
             proc.kill()
             await proc.wait()
-            raise RuntimeError(f"命令超时：{' '.join(cmd)}")
+            raise RuntimeError(f"命令超时：{' '.join(cmd)}") from exc
 
         stdout = stdout_raw.decode("utf-8", errors="replace").strip()
         stderr = stderr_raw.decode("utf-8", errors="replace").strip()
@@ -321,9 +320,7 @@ class HermesProfileManager:
                     return
 
                 if resp.status_code in {401, 403}:
-                    raise RuntimeError(
-                        f"Hermes API 鉴权失败 HTTP {resp.status_code}"
-                    )
+                    raise RuntimeError(f"Hermes API 鉴权失败 HTTP {resp.status_code}")
 
                 if 400 <= resp.status_code < 500:
                     last_error = f"HTTP {resp.status_code}: {resp.text[:300]}"

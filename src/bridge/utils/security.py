@@ -12,7 +12,6 @@ import os
 import re
 from pathlib import Path
 
-
 SENSITIVE_NAME_PATTERNS = [
     r"\.env$",
     r"auth\.json$",

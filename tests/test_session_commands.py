@@ -50,8 +50,13 @@ class SessionCommandTests(unittest.IsolatedAsyncioTestCase):
             new_conversation=HermesProfileManager.new_conversation,
             make_api_conversation_name=HermesProfileManager.make_api_conversation_name,
         )
-        self.profile.new_conversation = self.profile.new_conversation.__get__(self.profile, HermesProfileManager)
-        self.profile.make_api_conversation_name = self.profile.make_api_conversation_name.__get__(self.profile, HermesProfileManager)
+        self.profile.new_conversation = self.profile.new_conversation.__get__(
+            self.profile, HermesProfileManager
+        )
+        self.profile.make_api_conversation_name = self.profile.make_api_conversation_name.__get__(
+            self.profile,
+            HermesProfileManager,
+        )
 
         self.onebot = FakeOneBot()
         self.hermes = FakeHermes()
@@ -92,6 +97,7 @@ class HermesClientPayloadTests(unittest.IsolatedAsyncioTestCase):
 
         class FakeResponse:
             status_code = 200
+
             def json(self):
                 return {"id": "resp_1", "output": [{"content": [{"text": "ok"}]}]}
 
