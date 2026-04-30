@@ -78,7 +78,6 @@ class Config:
 
     # Hermes profile
     default_profile: str
-    default_profile_model: str
     allowed_profiles: set[str]
 
     # QQ bot
@@ -170,7 +169,6 @@ def load_config(env_path: str | None = None) -> Config:
         hermes_startup_timeout=int(get("HERMES_STARTUP_TIMEOUT", "30")),
 
         default_profile=default_profile,
-        default_profile_model=get("DEFAULT_PROFILE_MODEL", "hermes-agent"),
         allowed_profiles=allowed_profiles,
 
         bot_qq=get("BOT_QQ", ""),

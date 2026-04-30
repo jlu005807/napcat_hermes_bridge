@@ -92,67 +92,6 @@ class HermesProfileManager:
             process_running=running,
         )
 
-    def get_runtime_model_summary(self, conv_key: str = "") -> dict[str, str]:
-        """返回当前 profile 最近一次已知 runtime model 摘要。"""
-        runtime = self.state.get_runtime_model(self.current_profile) or {}
-
-        if runtime:
-            last_known = str(runtime.get("last_known") or "").strip() or "未知"
-            source = str(runtime.get("source") or "").strip() or "unknown"
-            return {"last_known": last_known, "source": source}
-
-        return {"last_known": "未知", "source": "unknown"}
-
-    async def set_runtime_model(self, model: str, source: str) -> None:
-        await self.state.set_runtime_model(
-            profile=self.current_profile,
-            last_known=model,
-            source=source,
-        )
-
-    def get_user_model(self, conv_key: str) -> str | None:
-        """获取用户设置的模型偏好。"""
-        return self.state.get_user_model(conv_key)
-
-    async def set_user_model(self, conv_key: str, model: str | None) -> None:
-        """设置用户模型偏好。"""
-        await self.state.set_user_model(conv_key, model)
-
-    async def set_gateway_model(self, model: str) -> tuple[bool, str]:
-        """设置当前 profile 的网关模型。
-
-        注意：API Server adapter 的请求体 `model` 字段只用于响应展示，
-        实际运行模型来自 gateway 启动时解析的配置。
-        这里通过 `hermes config set model <x>` 修改 profile 配置，
-        并在托管模式下自动重启 gateway 使其生效。
-        """
-        clean = (model or "").strip()
-        if not clean:
-            return False, "模型名不能为空。"
-
-        cmd = self._profile_prefix(self.current_profile) + ["config", "set", "model", clean]
-        try:
-            rc, stdout, stderr = await self._run_control_command(cmd, timeout=20, check=True)
-        except Exception as exc:
-            return False, f"设置模型失败：{exc}"
-
-        detail = stdout or stderr or f"exit={rc}"
-
-        if self.config.manage_hermes_process:
-            try:
-                await self.restart()
-            except Exception as exc:
-                return False, f"模型已写入配置，但重启 gateway 失败：{exc}"
-            await self.set_runtime_model(clean, "gateway_config")
-            return True, f"已切换网关模型为：{clean}（已重启生效）\n{detail}"
-
-        await self.set_runtime_model(clean, "gateway_config_pending_restart")
-        return True, (
-            f"已写入网关模型：{clean}，当前为非托管模式，需手动重启 Hermes gateway 才会生效。\n"
-            f"可执行：{self.config.hermes_cmd} -p {self.current_profile} gateway run --replace\n"
-            f"{detail}"
-        )
-
     async def on_config_reloaded(self, changed_fields: list[str]) -> list[str]:
         warnings: list[str] = []
         if self.current_profile not in self.config.allowed_profiles:

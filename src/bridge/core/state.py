@@ -5,14 +5,11 @@
 1. 当前 Hermes profile
 2. Per-conversation 的 previous_response_id（兼容 Responses API 链路）
 3. Per-conversation 的 generation（用于稳定 conversation 名称与 /new）
-4. Per-user 的 model 偏好
-5. 运行时模型缓存（从 Hermes 回复中解析的最近已知模型）
 """
 
 from __future__ import annotations
 
 import json
-from datetime import datetime, timezone
 from pathlib import Path
 
 
@@ -29,8 +26,6 @@ class StateStore:
             "current_profile": None,
             "conversation_states": {},
             "conversation_generations": {},
-            "user_models": {},
-            "runtime_models": {},
         }
 
     def _normalize_loaded_state(self, loaded: dict) -> dict:
@@ -49,14 +44,6 @@ class StateStore:
         conversation_generations = loaded.get("conversation_generations")
         if isinstance(conversation_generations, dict):
             normalized["conversation_generations"] = conversation_generations
-
-        runtime_models = loaded.get("runtime_models")
-        if isinstance(runtime_models, dict):
-            normalized["runtime_models"] = runtime_models
-
-        user_models = loaded.get("user_models")
-        if isinstance(user_models, dict):
-            normalized["user_models"] = user_models
 
         # 旧字段不再迁移（api_models、active_models、conversation_versions 均废弃）
         return normalized
@@ -132,42 +119,3 @@ class StateStore:
         states.pop(conv_key, None)
         await self.save()
         return next_generation
-
-    # ---- runtime model ----
-
-    def get_runtime_model(self, profile: str) -> dict[str, str] | None:
-        runtime_models = self.data.setdefault("runtime_models", {})
-        value = runtime_models.get(profile)
-        return value if isinstance(value, dict) else None
-
-    async def set_runtime_model(
-        self,
-        profile: str,
-        last_known: str,
-        source: str,
-        updated_at: str | None = None,
-    ) -> None:
-        runtime_models = self.data.setdefault("runtime_models", {})
-        runtime_models[profile] = {
-            "last_known": (last_known or "").strip(),
-            "source": (source or "hermes_native").strip() or "hermes_native",
-            "updated_at": updated_at or datetime.now(timezone.utc).isoformat(),
-        }
-        await self.save()
-
-    # ---- per-user model preference ----
-
-    def get_user_model(self, conv_key: str) -> str | None:
-        """获取某个 conversation 的模型偏好。"""
-        models = self.data.setdefault("user_models", {})
-        value = models.get(conv_key)
-        return str(value) if value else None
-
-    async def set_user_model(self, conv_key: str, model: str | None) -> None:
-        """设置或清除某个 conversation 的模型偏好。"""
-        models = self.data.setdefault("user_models", {})
-        if model:
-            models[conv_key] = model
-        else:
-            models.pop(conv_key, None)
-        await self.save()

@@ -17,7 +17,6 @@
 3. 支持按 QQ 私聊 / 群聊维持稳定 Hermes conversation，不因 bridge 重启或定时健康检查重复开会话
 4. 支持 /ping 分层检查 Bridge / NapCat / Hermes 连通性
 5. 支持 /reloadenv 热重载 .env
-6. 支持 /model 会话内切换模型（bridge 映射为 Hermes API model 字段 + 本地存偏好）
 7. 支持 .env 热重载
 8. 支持用户上传图片/文件，保存到 data/media/incoming
 9. 支持 Hermes 通过 [[send_image:path]] 返回图片
@@ -54,7 +53,6 @@ napcat_hermes_bridge/
 │       │   ├── profile_manager.py  # Hermes profile 启停与切换
 │       │   ├── state.py            # 本地状态持久化
 │       │   ├── message_parser.py   # OneBot 消息段解析
-│       │   └── model_spec.py       # /model 参数解析
 │       ├── media/                  # 图片/文件输入输出
 │       │   ├── manager.py          # 用户上传文件处理
 │       │   ├── artifact_parser.py  # 解析 [[send_image:path]] / [[send_file:path]]
@@ -128,10 +126,9 @@ MANAGE_HERMES_PROCESS=false
 
 DEFAULT_PROFILE=default
 ALLOWED_PROFILES=default,senpai,coder,study,research
-DEFAULT_PROFILE_MODEL=hermes-agent
 
-BOT_QQ=1789598645
-ADMINS=1289406660
+BOT_QQ=机器人QQ号
+ADMINS=管理员QQ号
 
 REQUIRE_MENTION=true
 KEYWORDS=hermes,赫尔墨斯,小助手
@@ -207,10 +204,6 @@ python main.py
 所以会影响 API 会话链的命令由 bridge 做等价映射：
 
 ```text
-/status          - 查看当前运行状态和模型信息
-/model           - 查看当前 QQ 会话模型偏好
-/model <model>   - 设置后续请求的 API model 字段
-/model reset     - 恢复默认 API model
 /new             - 当前 QQ 会话开启新的 Hermes conversation generation
 /reset           - 同 /new
 ```
@@ -218,12 +211,6 @@ python main.py
 支持示例：
 
 ```text
-/model
-/model zai:glm-5
-/model claude-sonnet-4
-/model custom:qwen-2.5
-/model custom
-/model custom:local:qwen-2.5
 /new
 /reset
 ```
@@ -279,14 +266,12 @@ data/artifacts/
 QQ 私聊机器人：
 
 ```text
-/status
 /ping
 ```
 
 预期：
 
 ```text
-/status 显示系统状态正常
 /ping 显示 Bridge、NapCat、Hermes 均 OK
 ```
 
@@ -317,20 +302,6 @@ QQ 私聊机器人：
 
 ```text
 Gateway already running (PID xxx)
-```
-
-### 4. Model 测试
-
-```text
-/model zai:glm-5
-/status
-```
-
-预期：
-
-```text
-1) /model 转发给 Hermes，agent 在会话内原生处理
-2) /status 中 runtime_model 更新为最近检测到的模型
 ```
 
 ### 5. 文件发送测试
@@ -395,25 +366,6 @@ QQ 发送：
 
 ---
 
-## GitHub 上传
-
-确认仓库状态：
-
-```bash
-git status
-git log --oneline --decorate -5
-```
-
-推送到 GitHub：
-
-```bash
-git remote add origin git@github.com:jlu005807/<repo-name>.git
-git branch -M main
-git push -u origin main
-```
-
----
-
 ## 注意事项
 
 1. `.env` 不要提交到 GitHub。
@@ -429,7 +381,6 @@ hermes -p senpai gateway stop
 4. 如果 `/ping` 中 Hermes 失败，检查：
 
 ```bash
-curl http://127.0.0.1:8643/v1/models \
   -H "Authorization: Bearer your_hermes_api_key"
 ```
 

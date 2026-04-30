@@ -260,7 +260,7 @@ class OneBotClient:
         task.add_done_callback(_cleanup)
 
     def get_status_snapshot(self) -> dict[str, str | int | bool]:
-        """返回 OneBot 连接状态快照，用于 /status 展示。"""
+        """返回 OneBot 连接状态快照。"""
         ws_connected = bool(self.ws and not self.ws.closed)
         session_open = bool(self.session and not self.session.closed)
 

@@ -6,8 +6,7 @@ Hermes API 客户端。
 - 首次请求不带 previous_response_id，Hermes 返回新 response 的 id
 - 后续请求带上上次的 id，Hermes 在同一会话内延续上下文
 
-注意：API Server 并不会走 Gateway 平台命令分发（base.py/run.py）。
-像 /model、/new 这类命令需要 bridge 映射为 API 等价行为。
+注意：本桥接统一使用固定请求模型字段，具体运行模型由 Hermes 网关侧配置决定。
 """
 
 from __future__ import annotations
@@ -67,27 +66,12 @@ class HermesClient:
         except Exception as exc:
             return False, f"连接失败：{exc}"
 
-    async def get_gateway_model(self) -> str | None:
-        """读取 API Server 广告的当前网关模型。"""
-        url = f"{self.config.hermes_base_url}/capabilities"
-        try:
-            client = await self._ensure_client()
-            resp = await client.get(url, headers=self._headers())
-            if resp.status_code >= 400:
-                return None
-            data = resp.json()
-            model = data.get("model")
-            return str(model).strip() if model else None
-        except Exception:
-            return None
-
     async def ask(
         self,
         prompt: str,
         *,
         previous_response_id: str | None = None,
         conversation: str | None = None,
-        model: str | None = None,
     ) -> tuple[str, str | None]:
         """向 Hermes 发送消息，返回 (文本回复, 新 response_id)。
 
@@ -95,10 +79,10 @@ class HermesClient:
         conversation -> latest response_id -> session_id 链路；这比 bridge
         自己只保存 previous_response_id 更接近 gateway 的原生会话模型，也能
         避免 bridge 重启/状态不同步后反复创建新 Hermes session。
-        传入 model 可覆盖默认的 API model 字段。
+        不支持在 bridge 内切换模型。
         """
         url = f"{self.config.hermes_base_url}/responses"
-        api_model = model or self.config.default_profile_model
+        api_model = "hermes-agent"
 
         body: dict[str, Any] = {
             "model": api_model,
@@ -112,7 +96,7 @@ class HermesClient:
 
         current_profile = self.profile_manager.get_current_profile()
         print(
-            f"[HermesClient] profile={current_profile}, requested_model={api_model}, "
+            f"[HermesClient] profile={current_profile}, api_model={api_model}, "
             f"conversation={conversation or 'None'}, "
             f"prev_id={'...' + previous_response_id[-12:] if previous_response_id else 'None'}"
         )

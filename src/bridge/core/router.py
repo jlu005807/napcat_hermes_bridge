@@ -49,18 +49,13 @@ class MessageRouter:
 
         # 管理命令只允许管理员执行。
         # 非管理员发送时返回 False，当作普通对话交给 Hermes。
-        # /model、/new、/status 由 Hermes Gateway 原生处理，bridge 只做透传。
         self.admin_only_commands = {
             "profile",
             "reloadenv",
         }
 
-        # Hermes Gateway 原生命令文档中也存在这些命令；当前 bridge 走
-        # API Server /v1/responses，不能直接进入 BasePlatformAdapter 的
-        # GatewayRunner 命令分发。因此这里对会影响 API 会话链的命令做
-        # 等价映射：/new(/reset) 递增 conversation generation，/model 调整
-        # 后续 API 请求的 model 字段。
-        self.gateway_native_commands = {"model", "new", "reset", "help"}
+        # API Server 模式下，bridge 只对会影响会话链的命令做映射。
+        self.gateway_native_commands = {"new", "reset", "help"}
 
         self.ask_lock = asyncio.Lock()
 
@@ -161,14 +156,6 @@ class MessageRouter:
             await self._handle_ping(event)
             return True
 
-        if cmd == "status":
-            await self._send_status(event, user_id, group_id)
-            return True
-
-        if cmd == "model":
-            await self._handle_model_command(event, args, user_id, group_id)
-            return True
-
         if cmd in {"new", "reset"}:
             await self._handle_new_command(event, user_id, group_id)
             return True
@@ -237,80 +224,6 @@ class MessageRouter:
             lines.extend(f"- {item}" for item in result.warnings)
 
         await self.onebot.send_reply(event, "\n".join(lines))
-
-    async def _send_status(
-        self, event: dict[str, Any], user_id: str, group_id: str
-    ) -> None:
-        status = self.profile_manager.get_status()
-        conv_key = HermesProfileManager.make_conversation_key(user_id, group_id)
-        runtime = self.profile_manager.get_runtime_model_summary(conv_key)
-        requested_model = self.profile_manager.get_user_model(conv_key)
-        gateway_model = await self.hermes.get_gateway_model()
-        onebot_status = self.onebot.get_status_snapshot()
-
-        gateway_running = bool(status.process_running or not status.managed)
-
-        lines = [
-            "📊 当前状态",
-            "",
-            f"profile: {status.current_profile}",
-            f"gateway_running: {str(gateway_running).lower()}",
-            f"OneBot connected: {str(bool(onebot_status['ws_connected'])).lower()}",
-            "",
-            f"requested_model: {requested_model or '(未设置)'}",
-            f"gateway_model: {gateway_model or self.config.default_profile_model}",
-            f"runtime_model: {runtime['last_known']}",
-            f"runtime_source: {runtime['source']}",
-        ]
-
-        await self.onebot.send_reply(event, "\n".join(lines))
-
-    async def _handle_model_command(
-        self,
-        event: dict[str, Any],
-        args: list[str],
-        user_id: str,
-        group_id: str,
-    ) -> None:
-        """处理 /model 命令。
-
-        在 API Server 模式下，实际运行模型来自 gateway 配置而非每条请求 body，
-        因此 /model <x> 需要改写网关配置；此操作限制管理员执行。
-        """
-        conv_key = HermesProfileManager.make_conversation_key(user_id, group_id)
-
-        if not args:
-            requested = self.profile_manager.get_user_model(conv_key)
-            gateway_model = await self.hermes.get_gateway_model()
-            default = self.config.default_profile_model
-            await self.onebot.send_reply(
-                event,
-                "\n".join(
-                    [
-                        f"requested_model: {requested or '(未设置)'}",
-                        f"gateway_model: {gateway_model or default}",
-                        "说明：API Server 模式下实际运行模型由 gateway 配置决定。",
-                        "管理员可用 /model <模型名> 写入网关配置。",
-                    ]
-                ),
-            )
-            return
-
-        model = args[0].strip()
-        if model.lower() in {"reset", "default"}:
-            model = self.config.default_profile_model
-
-        await self.profile_manager.set_user_model(conv_key, model)
-
-        if not self._is_admin(user_id):
-            await self.onebot.send_reply(
-                event,
-                "已记录你的模型偏好，但当前架构下只有管理员可以把 /model 真正写入网关配置。",
-            )
-            return
-
-        ok, message = await self.profile_manager.set_gateway_model(model)
-        await self.onebot.send_reply(event, message if ok else f"切换失败：{message}")
 
     async def _handle_new_command(
         self,

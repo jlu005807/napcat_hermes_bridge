@@ -4,8 +4,7 @@
 
 - 修复 Hermes API 会话复用：请求 `/v1/responses` 时为每个 QQ 私聊/群聊发送稳定 `conversation` 名称（`napcat:<profile>:<chat>:v<generation>`），由 Hermes API Server 维护 response 链与 session_id，避免只依赖 bridge 本地 `previous_response_id` 导致重启/状态不同步后反复新建 session。
 - 新增 `conversation_generations` 状态字段；`/new` 与 `/reset` 会递增当前 QQ 会话 generation，开启新 Hermes conversation，但不影响其他 QQ 会话。
-- 调整 `/model`：API Server adapter 不进入 Hermes GatewayRunner 的 slash-command 分发，因此 bridge 将 `/model` 等价映射为后续请求的 `model` 字段，并保存当前 QQ 会话模型偏好，不再把 `/model ...` 当作普通 prompt 污染对话。
-- 补充 `unittest` 回归测试，覆盖稳定 conversation 名称、`/new` generation、`/model` 本地映射，以及 `conversation` 与 `previous_response_id` 互斥发送。
+- 补充 `unittest` 回归测试，覆盖稳定 conversation 名称、`/new` generation，以及 `conversation` 与 `previous_response_id` 互斥发送。
 - 文档更新：说明 API Server 与原生平台命令分发的差异，以及 bridge 当前的会话连续性规则。
 
 ## 0.6.2
@@ -35,8 +34,6 @@
 
 **命令处理简化**
 - `/help`、`/new` 不再由 bridge 拦截处理，直接透传给 Hermes Gateway 原生命令系统
-- `/status` 简化输出，移除脆弱的 runtime_model 正则解析逻辑
-- `/model` 保留拦截（用于本地存储用户模型偏好），同时转发给 Hermes
 
 **Profile 管理优化**
 - `switch()` 不再显式调用 `stop()` — `start()` 内部通过 `hermes gateway run --replace` 直接替换

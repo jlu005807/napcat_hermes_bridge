@@ -24,14 +24,10 @@ class FakeOneBot:
 class FakeHermes:
     def __init__(self):
         self.calls: list[dict] = []
-        self.gateway_model = "hermes-agent"
 
     async def ask(self, prompt: str, **kwargs):
         self.calls.append({"prompt": prompt, **kwargs})
         return "ok", "resp_next"
-
-    async def get_gateway_model(self):
-        return self.gateway_model
 
 
 class SessionCommandTests(unittest.IsolatedAsyncioTestCase):
@@ -41,7 +37,6 @@ class SessionCommandTests(unittest.IsolatedAsyncioTestCase):
         await self.state.load()
         self.config = SimpleNamespace(
             default_profile="senpai",
-            default_profile_model="hermes-agent",
             max_reply_length=1200,
             send_interval_ms=0,
             prompt_context_prefix="",
@@ -52,13 +47,9 @@ class SessionCommandTests(unittest.IsolatedAsyncioTestCase):
             current_profile="senpai",
             config=self.config,
             get_current_profile=lambda: "senpai",
-            get_user_model=lambda conv_key: self.state.get_user_model(conv_key),
-            set_user_model=self.state.set_user_model,
-            set_gateway_model=AsyncMock(return_value=(True, "ok")),
             new_conversation=HermesProfileManager.new_conversation,
             make_api_conversation_name=HermesProfileManager.make_api_conversation_name,
         )
-        # Bind unbound methods to the fake profile object.
         self.profile.new_conversation = self.profile.new_conversation.__get__(self.profile, HermesProfileManager)
         self.profile.make_api_conversation_name = self.profile.make_api_conversation_name.__get__(self.profile, HermesProfileManager)
 
@@ -83,24 +74,6 @@ class SessionCommandTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(self.state.get_conversation_generation("u42"), 1)
         self.assertEqual(self.hermes.calls, [])
         self.assertIn("napcat:senpai:u42:v1", self.onebot.replies[-1])
-
-    async def test_model_command_updates_gateway_model_without_polluting_conversation(self):
-        event = {"message_type": "private", "user_id": 42, "sender": {"nickname": "u"}}
-
-        await self.router._handle_model_command(event, ["openai:gpt-5.5"], "42", "")
-
-        self.assertEqual(self.state.get_user_model("u42"), "openai:gpt-5.5")
-        self.assertEqual(self.hermes.calls, [])
-        self.profile.set_gateway_model.assert_awaited_once_with("openai:gpt-5.5")
-
-    async def test_non_admin_model_command_only_records_requested_model(self):
-        event = {"message_type": "private", "user_id": 7, "sender": {"nickname": "u"}}
-
-        await self.router._handle_model_command(event, ["openai:gpt-5.5"], "7", "")
-
-        self.assertEqual(self.state.get_user_model("u7"), "openai:gpt-5.5")
-        self.profile.set_gateway_model.assert_not_awaited()
-        self.assertIn("只有管理员", self.onebot.replies[-1])
 
     async def test_ask_uses_stable_api_conversation_name(self):
         event = {"message_type": "private", "user_id": 42, "sender": {"nickname": "u"}}
@@ -132,7 +105,6 @@ class HermesClientPayloadTests(unittest.IsolatedAsyncioTestCase):
         client = HermesClient.__new__(HermesClient)
         client.config = SimpleNamespace(
             hermes_base_url="http://127.0.0.1:8643/v1",
-            default_profile_model="hermes-agent",
             hermes_api_key="secret",
             request_timeout=30,
         )
