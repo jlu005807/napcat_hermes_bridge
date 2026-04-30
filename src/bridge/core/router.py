@@ -55,9 +55,12 @@ class MessageRouter:
             "reloadenv",
         }
 
-        # Hermes Gateway 原生处理的命令——bridge 不拦截，直接透传给 Hermes。
-        # 这些命令在 Gateway 的 agent loop 里原生支持，bridge 无需重复实现。
-        self.gateway_native_commands = {"model", "new", "help"}
+        # Hermes Gateway 原生命令文档中也存在这些命令；当前 bridge 走
+        # API Server /v1/responses，不能直接进入 BasePlatformAdapter 的
+        # GatewayRunner 命令分发。因此这里对会影响 API 会话链的命令做
+        # 等价映射：/new(/reset) 递增 conversation generation，/model 调整
+        # 后续 API 请求的 model 字段。
+        self.gateway_native_commands = {"model", "new", "reset", "help"}
 
         self.ask_lock = asyncio.Lock()
 
@@ -163,8 +166,11 @@ class MessageRouter:
             return True
 
         if cmd == "model":
-            # 拦截 /model 以存储用户模型偏好，同时转发文本给 Hermes
             await self._handle_model_command(event, args, user_id, group_id)
+            return True
+
+        if cmd in {"new", "reset"}:
+            await self._handle_new_command(event, user_id, group_id)
             return True
 
         if cmd == "profile":
@@ -175,7 +181,8 @@ class MessageRouter:
             await self._handle_reloadenv(event, user_id)
             return True
 
-        # /new、/help 等 Gateway 原生命令直接透传，不作 bridge 侧处理
+        # /help 等 Gateway 命令如果没有桥接侧等价实现，仍作为普通文本进入 Hermes。
+        # 注意：API Server 不会执行 BasePlatformAdapter/GatewayRunner 的 slash command 分发。
 
         # 未知命令：作为普通文本交给 Hermes
         return False
@@ -293,11 +300,26 @@ class MessageRouter:
             )
             return
 
-        # 存模型偏好
+        # 存模型偏好。API Server adapter 不执行 GatewayRunner 的 /model
+        # slash-command 分发，所以这里把 /model 映射为后续请求的 model 字段。
         await self.profile_manager.set_user_model(conv_key, model)
+        await self.onebot.send_reply(event, f"已切换当前会话模型：{model}")
 
-        # 转发 /model <model> 文本给 Hermes，让 agent 也感知到切换
-        await self._ask_hermes(event, f"/model {model}", user_id, group_id)
+    async def _handle_new_command(
+        self,
+        event: dict[str, Any],
+        user_id: str,
+        group_id: str,
+    ) -> None:
+        """处理 /new 与 /reset：开启一条新的 Hermes API conversation 链。"""
+        if self.ask_lock.locked():
+            await self.onebot.send_reply(event, "当前正在处理消息，请稍后再开启新会话。")
+            return
+
+        conv_key = HermesProfileManager.make_conversation_key(user_id, group_id)
+        result = await self.profile_manager.new_conversation(conv_key)
+        conversation = self.profile_manager.make_api_conversation_name(conv_key)
+        await self.onebot.send_reply(event, f"{result}\nconversation: {conversation}")
 
     async def _handle_profile_command(
         self,
@@ -386,11 +408,13 @@ class MessageRouter:
             try:
                 prompt = self._build_prompt(event, text, media_prompt)
                 prev_id = self.profile_manager.state.get_previous_response_id(conv_key)
+                conversation = self.profile_manager.make_api_conversation_name(conv_key)
                 user_model = self.profile_manager.get_user_model(conv_key)
 
                 raw_reply, response_id = await self.hermes.ask(
                     prompt,
                     previous_response_id=prev_id,
+                    conversation=conversation,
                     model=user_model,
                 )
 

@@ -14,10 +14,10 @@
 ```text
 1. QQ 私聊 / 群聊消息接入 Hermes
 2. 支持 Hermes default agent 和具名 profile 切换
-3. 支持 Hermes 原生 Chat Commands（/model /new /status /help 等，直接透传）
+3. 支持按 QQ 私聊 / 群聊维持稳定 Hermes conversation，不因 bridge 重启或定时健康检查重复开会话
 4. 支持 /ping 分层检查 Bridge / NapCat / Hermes 连通性
 5. 支持 /reloadenv 热重载 .env
-6. 支持 /model 会话内切换模型（bridge 转发 + 本地存偏好）
+6. 支持 /model 会话内切换模型（bridge 映射为 Hermes API model 字段 + 本地存偏好）
 7. 支持 .env 热重载
 8. 支持用户上传图片/文件，保存到 data/media/incoming
 9. 支持 Hermes 通过 [[send_image:path]] 返回图片
@@ -30,6 +30,7 @@
 16. 支持 Hermes API Key 鉴权（HERMES_API_KEY -> Authorization Bearer）
 17. MessageRouter 内置 message_id 去重 + 机器人自消息过滤，降低回环导致的会话翻倍
 18. 非托管模式（MANAGE_HERMES_PROCESS=false）下 bridge 不会 stop 外部 Hermes 进程
+19. 支持 /new 与 /reset 开启当前 QQ 会话的新 Hermes conversation generation
 ```
 
 ---
@@ -199,16 +200,19 @@ python main.py
 
 查看、切换或重启 Hermes profile。
 
-### Hermes 原生命令（透传）
+### Hermes 会话命令
 
-以下命令不经过 bridge 处理，直接发送给 Hermes Gateway 原生处理：
+当前 bridge 通过 Hermes API Server 的 `/v1/responses` 接入。这个接口支持 `conversation` 字段，
+但不会进入 `gateway/platforms/base.py` / `gateway/run.py` 的平台命令分发层。
+所以会影响 API 会话链的命令由 bridge 做等价映射：
 
 ```text
 /status          - 查看当前运行状态和模型信息
-/model           - 查看或切换模型
-/model <model>   - 设置模型
-/new             - 开启新对话
-/help            - 查看 Hermes 帮助
+/model           - 查看当前 QQ 会话模型偏好
+/model <model>   - 设置后续请求的 API model 字段
+/model reset     - 恢复默认 API model
+/new             - 当前 QQ 会话开启新的 Hermes conversation generation
+/reset           - 同 /new
 ```
 
 支持示例：
@@ -221,7 +225,18 @@ python main.py
 /model custom
 /model custom:local:qwen-2.5
 /new
+/reset
 ```
+
+会话连续性规则：
+
+```text
+QQ 私聊：conversation = napcat:<profile>:u<user_id>:v<generation>
+QQ 群聊：conversation = napcat:<profile>:g<group_id>:v<generation>
+```
+
+同一个 QQ 会话、同一个 Hermes profile、同一个 generation 会复用同一条 Hermes Responses API 链。
+`/new` 或 `/reset` 只递增 generation，不会重启 Hermes，也不会清空其他 QQ 会话。
 
 ---
 

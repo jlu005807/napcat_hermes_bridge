@@ -72,12 +72,15 @@ class HermesClient:
         prompt: str,
         *,
         previous_response_id: str | None = None,
+        conversation: str | None = None,
         model: str | None = None,
     ) -> tuple[str, str | None]:
         """向 Hermes 发送消息，返回 (文本回复, 新 response_id)。
 
-        传入 previous_response_id 可延续之前的会话；
-        不传则开始新会话。
+        优先传入 conversation，让 Hermes API Server 在服务端维护
+        conversation -> latest response_id -> session_id 链路；这比 bridge
+        自己只保存 previous_response_id 更接近 gateway 的原生会话模型，也能
+        避免 bridge 重启/状态不同步后反复创建新 Hermes session。
         传入 model 可覆盖默认的 API model 字段。
         """
         url = f"{self.config.hermes_base_url}/responses"
@@ -88,12 +91,15 @@ class HermesClient:
             "input": prompt,
             "store": True,
         }
-        if previous_response_id:
+        if conversation:
+            body["conversation"] = conversation
+        elif previous_response_id:
             body["previous_response_id"] = previous_response_id
 
         current_profile = self.profile_manager.get_current_profile()
         print(
             f"[HermesClient] profile={current_profile}, model={api_model}, "
+            f"conversation={conversation or 'None'}, "
             f"prev_id={'...' + previous_response_id[-12:] if previous_response_id else 'None'}"
         )
 

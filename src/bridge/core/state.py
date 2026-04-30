@@ -3,9 +3,10 @@
 
 保存：
 1. 当前 Hermes profile
-2. Per-conversation 的 previous_response_id（维持会话连续性）
-3. Per-user 的 model 偏好
-4. 运行时模型缓存（从 Hermes 回复中解析的最近已知模型）
+2. Per-conversation 的 previous_response_id（兼容 Responses API 链路）
+3. Per-conversation 的 generation（用于稳定 conversation 名称与 /new）
+4. Per-user 的 model 偏好
+5. 运行时模型缓存（从 Hermes 回复中解析的最近已知模型）
 """
 
 from __future__ import annotations
@@ -27,6 +28,7 @@ class StateStore:
         return {
             "current_profile": None,
             "conversation_states": {},
+            "conversation_generations": {},
             "user_models": {},
             "runtime_models": {},
         }
@@ -43,6 +45,10 @@ class StateStore:
         conversation_states = loaded.get("conversation_states")
         if isinstance(conversation_states, dict):
             normalized["conversation_states"] = conversation_states
+
+        conversation_generations = loaded.get("conversation_generations")
+        if isinstance(conversation_generations, dict):
+            normalized["conversation_generations"] = conversation_generations
 
         runtime_models = loaded.get("runtime_models")
         if isinstance(runtime_models, dict):
@@ -105,6 +111,27 @@ class StateStore:
         states = self.data.setdefault("conversation_states", {})
         states.pop(conv_key, None)
         await self.save()
+
+    def get_conversation_generation(self, conv_key: str) -> int:
+        """获取某个 conversation 的代数，用于生成稳定 conversation 名称。"""
+        generations = self.data.setdefault("conversation_generations", {})
+        try:
+            value = int(generations.get(conv_key, 0))
+        except (TypeError, ValueError):
+            value = 0
+        if value < 0:
+            return 0
+        return value
+
+    async def bump_conversation_generation(self, conv_key: str) -> int:
+        """开启新 conversation 代数，返回新的 generation。"""
+        generations = self.data.setdefault("conversation_generations", {})
+        next_generation = self.get_conversation_generation(conv_key) + 1
+        generations[conv_key] = next_generation
+        states = self.data.setdefault("conversation_states", {})
+        states.pop(conv_key, None)
+        await self.save()
+        return next_generation
 
     # ---- runtime model ----
 

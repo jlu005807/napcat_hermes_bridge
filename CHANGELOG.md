@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.6.3
+
+- 修复 Hermes API 会话复用：请求 `/v1/responses` 时为每个 QQ 私聊/群聊发送稳定 `conversation` 名称（`napcat:<profile>:<chat>:v<generation>`），由 Hermes API Server 维护 response 链与 session_id，避免只依赖 bridge 本地 `previous_response_id` 导致重启/状态不同步后反复新建 session。
+- 新增 `conversation_generations` 状态字段；`/new` 与 `/reset` 会递增当前 QQ 会话 generation，开启新 Hermes conversation，但不影响其他 QQ 会话。
+- 调整 `/model`：API Server adapter 不进入 Hermes GatewayRunner 的 slash-command 分发，因此 bridge 将 `/model` 等价映射为后续请求的 `model` 字段，并保存当前 QQ 会话模型偏好，不再把 `/model ...` 当作普通 prompt 污染对话。
+- 补充 `unittest` 回归测试，覆盖稳定 conversation 名称、`/new` generation、`/model` 本地映射，以及 `conversation` 与 `previous_response_id` 互斥发送。
+- 文档更新：说明 API Server 与原生平台命令分发的差异，以及 bridge 当前的会话连续性规则。
+
 ## 0.6.2
 
 - 修复 OneBot 启动时序问题：`connect()` 不再立即调用 `get_login_info`，改为在 `listen()` 首个事件中学习 `self_id`，避免 action 响应超时导致的假断线重连。

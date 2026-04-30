@@ -127,11 +127,22 @@ class HermesProfileManager:
             )
         return warnings
 
+    def make_api_conversation_name(self, conv_key: str) -> str:
+        """生成 Hermes API Server 的稳定 conversation 名称。
+
+        API Server 的 /v1/responses 支持 conversation 字段，会在服务端维护
+        conversation -> latest response_id 映射。这里把 QQ 会话、profile、代数
+        合成稳定名称，让同一个 QQ 对话一直复用同一个 Hermes session；/new
+        只需要递增 generation，就能从服务端视角开启一条新会话链。
+        """
+        generation = self.state.get_conversation_generation(conv_key)
+        profile = self.current_profile or self.config.default_profile
+        return f"napcat:{profile}:{conv_key}:v{generation}"
+
     async def new_conversation(self, conv_key: str) -> str:
         """为指定 conversation 开启新会话。"""
-        await self.state.clear_conversation(conv_key)
-        await self.state.set_user_model(conv_key, None)
-        return f"已开启新会话（{conv_key}）"
+        generation = await self.state.bump_conversation_generation(conv_key)
+        return f"已开启新会话（{conv_key}, v{generation}）"
 
     def _is_default_profile(self, profile: str) -> bool:
         return profile.strip().lower() in {"default", "default-agent", "default_agent"}
