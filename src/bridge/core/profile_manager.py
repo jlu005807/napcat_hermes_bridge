@@ -26,6 +26,7 @@ from __future__ import annotations
 import asyncio
 import os
 import shlex
+import sys
 from dataclasses import dataclass
 
 import httpx
@@ -122,7 +123,9 @@ class HermesProfileManager:
         return profile.strip().lower() in {"default", "default-agent", "default_agent"}
 
     def _base_cmd(self) -> list[str]:
-        return shlex.split(self.config.hermes_cmd)
+        # Windows 下按 CMD 规则分词，避免把带反斜杠的路径拆坏。
+        posix_mode = sys.platform != "win32"
+        return shlex.split(self.config.hermes_cmd, posix=posix_mode)
 
     def _profile_prefix(self, profile: str) -> list[str]:
         base = self._base_cmd()

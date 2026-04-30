@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.6.4
+
+- 全局清理命令体系：移除 `/status`，统一以 `/ping` 作为连通性检查入口。
+- 清理历史遗留的命令分支与文档描述，避免行为歧义。
+- 增强 Windows 兼容性：
+  - `HERMES_CMD` 按平台分词（Windows 下避免反斜杠路径被错误拆分）。
+  - 媒体处理新增 `file://` URI 跨平台路径转换（支持 `file:///C:/...` 与 UNC）。
+- README 重写，补齐部署、命令、会话规则与 Windows/WSL 兼容指南。
+
 ## 0.6.3
 
 - 修复 Hermes API 会话复用：请求 `/v1/responses` 时为每个 QQ 私聊/群聊发送稳定 `conversation` 名称（`napcat:<profile>:<chat>:v<generation>`），由 Hermes API Server 维护 response 链与 session_id，避免只依赖 bridge 本地 `previous_response_id` 导致重启/状态不同步后反复新建 session。

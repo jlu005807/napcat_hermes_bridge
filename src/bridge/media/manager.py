@@ -21,7 +21,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 import httpx
 
@@ -139,7 +139,8 @@ class MediaManager:
             return await self._save_base64("image", file_value.removeprefix("base64://"), original)
 
         if file_value.startswith("file://"):
-            return await self._copy_local_file("image", file_value.removeprefix("file://"), original)
+            local_path = self._file_uri_to_local_path(file_value)
+            return await self._copy_local_file("image", local_path, original)
 
         if file_value and Path(file_value).exists():
             return await self._copy_local_file("image", file_value, original)
@@ -180,7 +181,8 @@ class MediaManager:
             return await self._save_base64("file", file_value.removeprefix("base64://"), original)
 
         if file_value.startswith("file://"):
-            return await self._copy_local_file("file", file_value.removeprefix("file://"), original)
+            local_path = self._file_uri_to_local_path(file_value)
+            return await self._copy_local_file("file", local_path, original)
 
         if file_value and Path(file_value).exists():
             return await self._copy_local_file("file", file_value, original)
@@ -275,6 +277,24 @@ class MediaManager:
         except Exception:
             target.unlink(missing_ok=True)
             raise
+
+    def _file_uri_to_local_path(self, file_uri: str) -> str:
+        """把 file:// URI 转成本地路径（兼容 Windows / Linux）。"""
+        parsed = urlparse(file_uri)
+        path = unquote(parsed.path or "")
+
+        # Windows 常见 file:///C:/path => /C:/path
+        # 需要去掉前导斜杠，恢复为 C:/path。
+        if len(path) >= 3 and path[0] == "/" and path[2] == ":":
+            path = path[1:]
+
+        # 兼容 file://hostname/share/path 这类 UNC 风格（保留 netloc）
+        if parsed.netloc:
+            if path.startswith("/"):
+                return f"//{parsed.netloc}{path}"
+            return f"//{parsed.netloc}/{path}"
+
+        return path
 
     def _validate_upload(self, path: Path) -> None:
         """校验用户上传文件。"""
