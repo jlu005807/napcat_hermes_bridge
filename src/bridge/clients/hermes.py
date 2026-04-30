@@ -6,8 +6,8 @@ Hermes API 客户端。
 - 首次请求不带 previous_response_id，Hermes 返回新 response 的 id
 - 后续请求带上上次的 id，Hermes 在同一会话内延续上下文
 
-Chat Commands（/model /new /status 等）作为普通文本发送，
-Hermes agent 在会话内原生处理。
+注意：API Server 并不会走 Gateway 平台命令分发（base.py/run.py）。
+像 /model、/new 这类命令需要 bridge 映射为 API 等价行为。
 """
 
 from __future__ import annotations
@@ -67,6 +67,20 @@ class HermesClient:
         except Exception as exc:
             return False, f"连接失败：{exc}"
 
+    async def get_gateway_model(self) -> str | None:
+        """读取 API Server 广告的当前网关模型。"""
+        url = f"{self.config.hermes_base_url}/capabilities"
+        try:
+            client = await self._ensure_client()
+            resp = await client.get(url, headers=self._headers())
+            if resp.status_code >= 400:
+                return None
+            data = resp.json()
+            model = data.get("model")
+            return str(model).strip() if model else None
+        except Exception:
+            return None
+
     async def ask(
         self,
         prompt: str,
@@ -98,7 +112,7 @@ class HermesClient:
 
         current_profile = self.profile_manager.get_current_profile()
         print(
-            f"[HermesClient] profile={current_profile}, model={api_model}, "
+            f"[HermesClient] profile={current_profile}, requested_model={api_model}, "
             f"conversation={conversation or 'None'}, "
             f"prev_id={'...' + previous_response_id[-12:] if previous_response_id else 'None'}"
         )

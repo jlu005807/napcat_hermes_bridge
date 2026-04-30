@@ -118,6 +118,41 @@ class HermesProfileManager:
         """设置用户模型偏好。"""
         await self.state.set_user_model(conv_key, model)
 
+    async def set_gateway_model(self, model: str) -> tuple[bool, str]:
+        """设置当前 profile 的网关模型。
+
+        注意：API Server adapter 的请求体 `model` 字段只用于响应展示，
+        实际运行模型来自 gateway 启动时解析的配置。
+        这里通过 `hermes config set model <x>` 修改 profile 配置，
+        并在托管模式下自动重启 gateway 使其生效。
+        """
+        clean = (model or "").strip()
+        if not clean:
+            return False, "模型名不能为空。"
+
+        cmd = self._profile_prefix(self.current_profile) + ["config", "set", "model", clean]
+        try:
+            rc, stdout, stderr = await self._run_control_command(cmd, timeout=20, check=True)
+        except Exception as exc:
+            return False, f"设置模型失败：{exc}"
+
+        detail = stdout or stderr or f"exit={rc}"
+
+        if self.config.manage_hermes_process:
+            try:
+                await self.restart()
+            except Exception as exc:
+                return False, f"模型已写入配置，但重启 gateway 失败：{exc}"
+            await self.set_runtime_model(clean, "gateway_config")
+            return True, f"已切换网关模型为：{clean}（已重启生效）\n{detail}"
+
+        await self.set_runtime_model(clean, "gateway_config_pending_restart")
+        return True, (
+            f"已写入网关模型：{clean}，当前为非托管模式，需手动重启 Hermes gateway 才会生效。\n"
+            f"可执行：{self.config.hermes_cmd} -p {self.current_profile} gateway run --replace\n"
+            f"{detail}"
+        )
+
     async def on_config_reloaded(self, changed_fields: list[str]) -> list[str]:
         warnings: list[str] = []
         if self.current_profile not in self.config.allowed_profiles:

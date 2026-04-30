@@ -244,7 +244,8 @@ class MessageRouter:
         status = self.profile_manager.get_status()
         conv_key = HermesProfileManager.make_conversation_key(user_id, group_id)
         runtime = self.profile_manager.get_runtime_model_summary(conv_key)
-        user_model = self.profile_manager.get_user_model(conv_key)
+        requested_model = self.profile_manager.get_user_model(conv_key)
+        gateway_model = await self.hermes.get_gateway_model()
         onebot_status = self.onebot.get_status_snapshot()
 
         gateway_running = bool(status.process_running or not status.managed)
@@ -256,7 +257,8 @@ class MessageRouter:
             f"gateway_running: {str(gateway_running).lower()}",
             f"OneBot connected: {str(bool(onebot_status['ws_connected'])).lower()}",
             "",
-            f"api_model: {user_model or self.config.default_profile_model}",
+            f"requested_model: {requested_model or '(未设置)'}",
+            f"gateway_model: {gateway_model or self.config.default_profile_model}",
             f"runtime_model: {runtime['last_known']}",
             f"runtime_source: {runtime['source']}",
         ]
@@ -270,40 +272,45 @@ class MessageRouter:
         user_id: str,
         group_id: str,
     ) -> None:
-        """处理 /model 命令：存 per-user 模型偏好 + 转发文本给 Hermes。"""
+        """处理 /model 命令。
+
+        在 API Server 模式下，实际运行模型来自 gateway 配置而非每条请求 body，
+        因此 /model <x> 需要改写网关配置；此操作限制管理员执行。
+        """
         conv_key = HermesProfileManager.make_conversation_key(user_id, group_id)
 
         if not args:
-            # /model — 查看当前偏好
-            current_model = self.profile_manager.get_user_model(conv_key)
+            requested = self.profile_manager.get_user_model(conv_key)
+            gateway_model = await self.hermes.get_gateway_model()
             default = self.config.default_profile_model
-            if current_model:
-                await self.onebot.send_reply(
-                    event,
-                    f"当前会话模型偏好：{current_model}（默认：{default}）\n"
-                    f"使用 /model <模型名> 切换",
-                )
-            else:
-                await self.onebot.send_reply(
-                    event,
-                    f"当前使用默认模型：{default}\n"
-                    f"使用 /model <模型名> 切换",
-                )
+            await self.onebot.send_reply(
+                event,
+                "\n".join(
+                    [
+                        f"requested_model: {requested or '(未设置)'}",
+                        f"gateway_model: {gateway_model or default}",
+                        "说明：API Server 模式下实际运行模型由 gateway 配置决定。",
+                        "管理员可用 /model <模型名> 写入网关配置。",
+                    ]
+                ),
+            )
             return
 
         model = args[0].strip()
         if model.lower() in {"reset", "default"}:
-            await self.profile_manager.set_user_model(conv_key, None)
+            model = self.config.default_profile_model
+
+        await self.profile_manager.set_user_model(conv_key, model)
+
+        if not self._is_admin(user_id):
             await self.onebot.send_reply(
                 event,
-                f"已恢复默认模型：{self.config.default_profile_model}",
+                "已记录你的模型偏好，但当前架构下只有管理员可以把 /model 真正写入网关配置。",
             )
             return
 
-        # 存模型偏好。API Server adapter 不执行 GatewayRunner 的 /model
-        # slash-command 分发，所以这里把 /model 映射为后续请求的 model 字段。
-        await self.profile_manager.set_user_model(conv_key, model)
-        await self.onebot.send_reply(event, f"已切换当前会话模型：{model}")
+        ok, message = await self.profile_manager.set_gateway_model(model)
+        await self.onebot.send_reply(event, message if ok else f"切换失败：{message}")
 
     async def _handle_new_command(
         self,
@@ -409,13 +416,11 @@ class MessageRouter:
                 prompt = self._build_prompt(event, text, media_prompt)
                 prev_id = self.profile_manager.state.get_previous_response_id(conv_key)
                 conversation = self.profile_manager.make_api_conversation_name(conv_key)
-                user_model = self.profile_manager.get_user_model(conv_key)
 
                 raw_reply, response_id = await self.hermes.ask(
                     prompt,
                     previous_response_id=prev_id,
                     conversation=conversation,
-                    model=user_model,
                 )
 
                 # 保存新的 response_id 以维持会话链
