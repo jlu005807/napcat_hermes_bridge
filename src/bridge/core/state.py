@@ -99,6 +99,15 @@ class StateStore:
         states.pop(conv_key, None)
         await self.save()
 
+    async def clear_all_conversation_states(self) -> None:
+        """清空所有 conversation 的 previous_response_id。
+
+        用于“每次进程启动都从新会话开始”的场景。
+        保留 conversation_generations，不影响 /new 的代数语义。
+        """
+        self.data["conversation_states"] = {}
+        await self.save()
+
     def get_conversation_generation(self, conv_key: str) -> int:
         """获取某个 conversation 的代数，用于生成稳定 conversation 名称。"""
         generations = self.data.setdefault("conversation_generations", {})

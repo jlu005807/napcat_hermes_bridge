@@ -21,7 +21,7 @@ from bridge.config.config import load_config
 from bridge.config.reloader import ConfigReloader
 from bridge.core.heartbeat import HermesHeartbeat
 from bridge.core.profile_manager import HermesProfileManager
-from bridge.core.router import MessageRouter
+from bridge.core.router import MessageRouter, MessageDeduplicator
 from bridge.core.state import StateStore
 from bridge.server.health import HealthServer, start_health_server
 
@@ -33,6 +33,7 @@ async def run_onebot_connection(
     profile_manager: HermesProfileManager,
     config_reloader: ConfigReloader,
     stop_event: asyncio.Event,
+    deduplicator: MessageDeduplicator,
 ) -> None:
     """运行一次 OneBot 连接。
 
@@ -51,6 +52,7 @@ async def run_onebot_connection(
         hermes=hermes,
         profile_manager=profile_manager,
         config_reloader=config_reloader,
+        deduplicator=deduplicator,
     )
 
     try:
@@ -73,10 +75,13 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
     health_server: HealthServer | None = None
     heartbeat: HermesHeartbeat | None = None
     hermes: HermesClient | None = None
+    deduplicator: MessageDeduplicator | None = None
 
     try:
         state = StateStore()
         await state.load()
+        # 每次 bridge 进程启动清空旧的 previous_response_id，避免继承上次运行对话
+        await state.clear_all_conversation_states()
 
         profile_manager = HermesProfileManager(config, state)
         await profile_manager.init()
@@ -112,6 +117,9 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
                 else "[Heartbeat] skipped (MANAGE_HERMES_PROCESS=false)"
             )
 
+        # 消息去重器：在重连循环外创建一次，持久化到磁盘
+        deduplicator = MessageDeduplicator()
+
         # OneBot 重连循环：只重连 OneBot，不重启 Hermes gateway。
         while not stop_event.is_set():
             try:
@@ -121,6 +129,7 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
                     profile_manager=profile_manager,
                     config_reloader=config_reloader,
                     stop_event=stop_event,
+                    deduplicator=deduplicator,
                 )
 
                 # WebSocket 可能是“正常关闭”，不会抛异常。
@@ -151,6 +160,9 @@ async def run_bridge(stop_event: asyncio.Event) -> None:
 
     finally:
         # 程序退出时才清理全局资源。
+        if deduplicator:
+            deduplicator.flush()
+
         if heartbeat:
             await heartbeat.stop()
 

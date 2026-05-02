@@ -26,6 +26,7 @@ import asyncio
 import os
 import shlex
 import sys
+import uuid
 from dataclasses import dataclass
 
 import httpx
@@ -52,6 +53,8 @@ class HermesProfileManager:
         self.current_profile: str = config.default_profile
         self.process: asyncio.subprocess.Process | None = None
         self.switch_lock = asyncio.Lock()
+        # 每次 bridge 进程启动生成新的 run_id，确保会话命名按“本次运行”隔离
+        self.run_id = uuid.uuid4().hex[:8]
 
     async def init(self) -> None:
         """初始化 profile 状态，并启动默认 profile。"""
@@ -111,7 +114,8 @@ class HermesProfileManager:
         """
         generation = self.state.get_conversation_generation(conv_key)
         profile = self.current_profile or self.config.default_profile
-        return f"napcat:{profile}:{conv_key}:v{generation}"
+        # run_id 使每次 python main.py 都进入一条全新会话链
+        return f"napcat:{profile}:{self.run_id}:{conv_key}:v{generation}"
 
     async def new_conversation(self, conv_key: str) -> str:
         """为指定 conversation 开启新会话。"""

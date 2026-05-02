@@ -75,11 +75,12 @@ class HermesClient:
     ) -> tuple[str, str | None]:
         """向 Hermes 发送消息，返回 (文本回复, 新 response_id)。
 
-        优先传入 conversation，让 Hermes API Server 在服务端维护
-        conversation -> latest response_id -> session_id 链路；这比 bridge
-        自己只保存 previous_response_id 更接近 gateway 的原生会话模型，也能
-        避免 bridge 重启/状态不同步后反复创建新 Hermes session。
-        不支持在 bridge 内切换模型。
+        会话参数策略：
+        - 已有 previous_response_id：优先使用它延续上下文
+        - 首次请求（无 previous_response_id）：使用 conversation 建立命名会话
+
+        说明：部分 Responses 实现不允许同时传 conversation 和
+        previous_response_id，因此这里保持二选一。
         """
         url = f"{self.config.hermes_base_url}/responses"
         api_model = "hermes-agent"
@@ -89,10 +90,16 @@ class HermesClient:
             "input": prompt,
             "store": True,
         }
-        if conversation:
-            body["conversation"] = conversation
-        elif previous_response_id:
+
+        # 兼容不同 Hermes/OpenAI Responses 实现：
+        # 有些实现不允许同时携带 conversation 与 previous_response_id。
+        # 这里采用“优先 previous_response_id，首次再用 conversation”的策略：
+        # - 会话已建立：使用 previous_response_id 串联上下文（最稳定）
+        # - 会话首次请求：使用 conversation 创建/定位命名会话
+        if previous_response_id:
             body["previous_response_id"] = previous_response_id
+        elif conversation:
+            body["conversation"] = conversation
 
         current_profile = self.profile_manager.get_current_profile()
         print(
@@ -109,7 +116,7 @@ class HermesClient:
 
         data = resp.json()
         text = self._extract_text(data)
-        response_id = str(data.get("id") or "") or None
+        response_id = self._extract_response_id(data)
         return text, response_id
 
     def _extract_text(self, data: dict[str, Any]) -> str:
@@ -149,3 +156,21 @@ class HermesClient:
                         texts.append(str(content))
 
         return "\n".join(texts).strip()
+
+    def _extract_response_id(self, data: dict[str, Any]) -> str | None:
+        """尽量兼容不同实现里的响应 ID 字段。"""
+        rid = data.get("id")
+        if rid:
+            return str(rid)
+
+        rid = data.get("response_id")
+        if rid:
+            return str(rid)
+
+        output = data.get("output")
+        if isinstance(output, list):
+            for item in output:
+                if isinstance(item, dict) and item.get("id"):
+                    return str(item.get("id"))
+
+        return None

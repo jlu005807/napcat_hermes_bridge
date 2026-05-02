@@ -11,7 +11,9 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from collections import deque
+from pathlib import Path
 from typing import Any
 
 from bridge.clients.hermes import HermesClient
@@ -26,6 +28,64 @@ from bridge.media.manager import MediaManager
 from bridge.utils.formatter import clean_reply, split_long_text
 
 
+class MessageDeduplicator:
+    """跨 OneBot 重连持久化的消息去重器。
+
+    问题：OneBot WebSocket 断线重连时，NapCat 会重放最近的消息。
+    如果去重集合只存在内存中，每次重连都会清空，导致重放消息被重复处理。
+    解决：将最近的 message_id 持久化到磁盘，重连时加载恢复。
+    """
+
+    def __init__(self, path: str = "data/seen_messages.json", maxlen: int = 2048):
+        self._path = Path(path)
+        self._maxlen = maxlen
+        self._ids: deque[str] = deque(maxlen=maxlen)
+        self._set: set[str] = set()
+        self._load()
+
+    def _load(self) -> None:
+        try:
+            if not self._path.exists():
+                return
+            data = json.loads(self._path.read_text("utf-8"))
+            if isinstance(data, list):
+                for mid in data[-self._maxlen:]:
+                    self._ids.append(mid)
+                    self._set.add(mid)
+        except Exception:
+            pass  # corrupted file, start fresh
+
+    def _save(self) -> None:
+        try:
+            self._path.parent.mkdir(parents=True, exist_ok=True)
+            self._path.write_text(
+                json.dumps(list(self._ids), ensure_ascii=False), "utf-8"
+            )
+        except Exception:
+            pass
+
+    def is_seen(self, message_id: str | None) -> bool:
+        """检查消息是否已处理过。返回 True 表示应跳过。"""
+        if message_id is None:
+            return False
+        if message_id in self._set:
+            return True
+        # 新消息：记录并持久化
+        if len(self._ids) == self._maxlen:
+            old = self._ids[0]
+            self._set.discard(old)
+        self._ids.append(message_id)
+        self._set.add(message_id)
+        # 每 50 条消息持久化一次，避免频繁 IO
+        if len(self._ids) % 50 == 0:
+            self._save()
+        return False
+
+    def flush(self) -> None:
+        """关闭前持久化。"""
+        self._save()
+
+
 class MessageRouter:
     """QQ 消息路由器。"""
 
@@ -36,6 +96,7 @@ class MessageRouter:
         hermes: HermesClient,
         profile_manager: HermesProfileManager,
         config_reloader: ConfigReloader,
+        deduplicator: MessageDeduplicator | None = None,
     ):
         self.config = config
         self.onebot = onebot
@@ -58,9 +119,8 @@ class MessageRouter:
 
         self.ask_lock = asyncio.Lock()
 
-        # 最近消息去重，避免 OneBot 重投/回环导致重复处理
-        self._recent_message_ids: deque[str] = deque(maxlen=2048)
-        self._recent_message_id_set: set[str] = set()
+        # 消息去重：使用持久化的 deduplicator，跨重连保持状态
+        self._dedup = deduplicator or MessageDeduplicator()
 
     async def handle(self, event: dict[str, Any]) -> None:
         message_type = event.get("message_type")
@@ -83,15 +143,8 @@ class MessageRouter:
         message_id_raw = event.get("message_id")
         if message_id_raw is not None:
             message_id = str(message_id_raw)
-            if message_id in self._recent_message_id_set:
+            if self._dedup.is_seen(message_id):
                 return
-
-            if len(self._recent_message_ids) == self._recent_message_ids.maxlen:
-                old = self._recent_message_ids[0]
-                self._recent_message_id_set.discard(old)
-
-            self._recent_message_ids.append(message_id)
-            self._recent_message_id_set.add(message_id)
 
         if not self._allowed(user_id, group_id, message_type):
             return
@@ -338,6 +391,11 @@ class MessageRouter:
                 # 保存新的 response_id 以维持会话链
                 if response_id:
                     await self.profile_manager.state.set_previous_response_id(conv_key, response_id)
+                else:
+                    print(
+                        f"[Router] WARN: Hermes response missing response_id, "
+                        f"conv_key={conv_key}, conversation={conversation}"
+                    )
 
                 text_reply, directives = parse_artifact_directives(raw_reply)
                 reply = clean_reply(text_reply)
