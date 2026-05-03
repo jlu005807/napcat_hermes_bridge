@@ -15,6 +15,10 @@
 6. 支持用户上传图片/文件，落盘到 `data/media/incoming`
 7. 支持 Hermes 回传 `[[send_image:...]]` / `[[send_file:...]]`
 8. OneBot 自动重连；可选网关心跳自恢复
+9. 消息去重：跨 OneBot 重连持久化，避免重放消息重复处理
+10. 健康检查 HTTP 服务：`/health` 端点确认 bridge 状态
+11. 自动健康恢复：周期性检查 Hermes Gateway，连续失败自动重启
+12. 配置热重载：`.env` 文件变化自动检测，运行时配置立即生效
 
 ## 项目结构
 
@@ -22,17 +26,48 @@
 napcat_hermes_bridge/
 ├── main.py
 ├── src/
+│   ├── __init__.py
 │   ├── app.py
 │   └── bridge/
+│       ├── __init__.py
 │       ├── clients/
+│       │   ├── __init__.py
+│       │   ├── hermes.py
+│       │   └── onebot.py
 │       ├── config/
+│       │   ├── __init__.py
+│       │   ├── config.py
+│       │   └── reloader.py
 │       ├── core/
+│       │   ├── __init__.py
+│       │   ├── heartbeat.py
+│       │   ├── message_parser.py
+│       │   ├── profile_manager.py
+│       │   ├── router.py
+│       │   └── state.py
 │       ├── media/
+│       │   ├── __init__.py
+│       │   ├── artifact_parser.py
+│       │   ├── artifact_sender.py
+│       │   └── manager.py
 │       ├── server/
+│       │   ├── __init__.py
+│       │   └── health.py
 │       └── utils/
+│           ├── __init__.py
+│           ├── formatter.py
+│           └── security.py
 ├── tests/
+│   └── test_session_commands.py
+├── data/
+│   ├── seen_messages.json
+│   └── state.json
+├── scripts/
+│   ├── check.sh
+│   └── check.ps1
 ├── requirements.txt
 ├── .env.example
+├── .env.windows.example
 └── CHANGELOG.md
 ```
 
@@ -55,16 +90,16 @@ python main.py
 
 ## 关键配置（.env）
 
+## 关键配置（.env）
+
 ```env
 ONEBOT_WS_URL=ws://127.0.0.1:3001
-ONEBOT_ACCESS_TOKEN=
-
+ONEBOT_ACCESS_TOKEN=***
 HERMES_CMD=hermes
 HERMES_HOST=127.0.0.1
 HERMES_PORT=8643
 HERMES_BASE_URL=http://127.0.0.1:8643/v1
-HERMES_API_KEY=
-
+HERMES_API_KEY=***
 MANAGE_HERMES_PROCESS=false
 HERMES_STARTUP_TIMEOUT=30
 
@@ -74,10 +109,32 @@ ALLOWED_PROFILES=default,senpai,coder,study,research
 ADMINS=123456789
 REQUIRE_MENTION=true
 KEYWORDS=hermes,赫尔墨斯,小助手
+
+# 健康检查
+HEALTH_SERVER_ENABLED=true
+HEALTH_HOST=127.0.0.1
+HEALTH_PORT=8303
+
+# 自动健康恢复（仅在 MANAGE_HERMES_PROCESS=true 时生效）
+HEARTBEAT_ENABLED=true
+HEARTBEAT_INTERVAL=30
+HEARTBEAT_FAILURE_THRESHOLD=3
+
+# 媒体处理
+MEDIA_ENABLED=true
+MEDIA_DIR=./data/media
+ARTIFACT_DIR=./data/artifacts
+MAX_UPLOAD_SIZE_MB=50
+MAX_ARTIFACT_SIZE_MB=100
+
+# 配置热重载
+ENV_RELOAD_ENABLED=true
+ENV_RELOAD_INTERVAL=3
 ```
 
 说明：
 - 推荐 `MANAGE_HERMES_PROCESS=false`：Hermes 由你手动托管，bridge 只调 API。
+- 完整配置项请参考 `.env.example` 文件。
 
 ## 命令说明
 
@@ -153,3 +210,18 @@ Windows PowerShell：
 3. 文件无法发送
    - 确认文件位于 `ARTIFACT_DIR`
    - 确认扩展名/大小未超出配置限制
+
+4. 健康检查服务无法访问
+   - 确认 `HEALTH_SERVER_ENABLED=true`
+   - 检查 `HEALTH_HOST` 和 `HEALTH_PORT` 配置
+   - 确认端口未被占用
+
+5. Hermes Gateway 频繁重启
+   - 检查 `HEARTBEAT_INTERVAL` 和 `HEARTBEAT_FAILURE_THRESHOLD` 配置
+   - 确认 `MANAGE_HERMES_PROCESS=true`
+   - 查看日志中的心跳检测记录
+
+6. 配置热重载不生效
+   - 确认 `ENV_RELOAD_ENABLED=true`
+   - 检查 `.env` 文件权限
+   - 部分配置（如 OneBot 地址）需要重启 bridge 才能生效
